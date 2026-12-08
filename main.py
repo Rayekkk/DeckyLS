@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """DeckyLS - Lossless Scaling frame generation (official lsfg-vk 2.0) for the game you are playing.
 

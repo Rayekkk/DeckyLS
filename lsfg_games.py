@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """Installed games, read from Steam's files without starting anything: app manifests in every library, and
 the non-Steam shortcuts with the executable they start (lsfg-vk can match those by it)."""

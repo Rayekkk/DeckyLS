@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Copyright (c) 2026 Rayekkk
+// Copyright (c) 2026 Rayek
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import {
@@ -195,7 +195,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
         <PageHeader title="About" back="DeckyLS" onBack={close} focus={visible} />
         <AboutPage name="DeckyLS" version={state.version} license="BSD-3-Clause" source="github.com/Rayekkk/DeckyLS"
           description="Lossless Scaling frame generation for the game you are playing: one menu, no launch options."
-          notes="Copyright (c) 2026 Rayekkk. Not affiliated with or endorsed by PancakeTAS, THS or Valve."
+          notes="Copyright (c) 2026 Rayek. Not affiliated with or endorsed by PancakeTAS, THS or Valve."
           credits={[
             ["lsfg-vk", "By PancakeTAS · CC BY-NC-ND 4.0. DeckyLS downloads the unmodified official build."],
             ["Lossless Scaling", "By THS. Bought in Steam; frame generation uses its files."],

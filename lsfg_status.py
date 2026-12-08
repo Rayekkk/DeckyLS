@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """What is true on the device right now: Lossless Scaling's DLL, the running game, whether lsfg-vk attached to it,
 and other plugins that also manage lsfg-vk."""

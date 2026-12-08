@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: BSD-3-Clause
-# Copyright (c) 2026 Rayekkk
+# Copyright (c) 2026 Rayek
 
 """lsfg-vk's ~/.config/lsfg-vk/conf.toml: read it, change one game's profile, write it back.
 
