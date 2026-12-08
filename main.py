@@ -43,6 +43,7 @@ SHORTCUT_BIT = 0x80000000  # non-Steam shortcuts have the top bit of their app i
 INVALID = "Invalid settings were rejected."
 REPOSITORY = "Rayekkk/DeckyLS"
 
+dk_rpc.end_listener_at_eof(decky)  # else Decky 3.3.1 may SIGKILL a stop (DeckyKit DECKY-PITFALLS §1)
 _ready = asyncio.Event()
 rpc = dk_rpc.boundary(decky.logger, _ready, log_fails=True)  # a refused change is logged as a warning
 
