@@ -2,7 +2,7 @@
 
 All notable changes to DeckyLS, newest first.
 
-## [Unreleased]
+## [1.1.0] - 2026-12-08
 
 ### ✨ Added
 
@@ -12,8 +12,12 @@ All notable changes to DeckyLS, newest first.
 
 ### 🔧 Changed
 
-- **Updates:** **Update to <version>** downloads the release and opens Decky's install window; no more installing
+- **Updates:** **Update to &lt;version&gt;** downloads the release and opens Decky's install window; no more installing
   the ZIP by hand.
+
+### 🐛 Fixed
+
+- **Plugin:** stopping or reloading the plugin no longer sometimes spins the CPU at 100% for 5 s until Decky kills it.
 
 ## [1.0.1] - 2026-10-31
 
