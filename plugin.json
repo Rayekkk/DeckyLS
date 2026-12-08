@@ -11,7 +11,7 @@
       "graphics",
       "frame-generation"
     ],
-    "description": "Lossless Scaling frame generation for the game you are playing: one menu, no launch options.",
+    "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
     "image": ""
   }
 }

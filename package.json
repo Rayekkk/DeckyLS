@@ -5,7 +5,7 @@
     "type": "git",
     "url": "git+https://github.com/Rayekkk/DeckyLS.git"
   },
-  "description": "DeckyLoader plugin: Lossless Scaling frame generation (official lsfg-vk 2.0) for the game you are playing",
+  "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
   "license": "BSD-3-Clause",
   "type": "module",
   "scripts": {
