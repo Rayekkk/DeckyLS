@@ -9,9 +9,12 @@
   "publish": {
     "tags": [
       "graphics",
-      "frame-generation"
+      "framegen",
+      "frame-generation",
+      "fps",
+      "performance"
     ],
     "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
-    "image": ""
+    "image": "https://raw.githubusercontent.com/Rayekkk/DeckyLS/main/docs/logo.webp"
   }
 }
