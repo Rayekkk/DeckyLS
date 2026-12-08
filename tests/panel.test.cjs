@@ -397,8 +397,11 @@ test('frontend panel', async () => {
     assert.equal(all(tree).find(n => n.type === 'ButtonItem' && /lsfg-vk/.test(n.props.children)), undefined,
       'installing and removing lsfg-vk are not in About');
     assert.equal(all(tree).filter(n => n.type === 'PanelSection').at(-1).props.title, 'Updates');
-    assert.equal(find(tree, 'Field', 'Installed version 0.1.0').props.description, 'Check for updates when you need them.');
+    assert.equal(find(tree, 'Field', 'Installed version 0.1.0').props.description, 'Checked automatically once a day.');
 
+    h.answer('check_for_updates', { ok: false });  // the main page's own check
+    await settle();
+    tree = h.render({ updates });
     all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Check for updates').props.onClick();
     assert.deepEqual(h.calls.at(-1).args, []);
     h.answer('check_for_updates', { ok: true, current_version: '0.1.0', latest_version: '0.6.0', update_available: true,
@@ -406,9 +409,9 @@ test('frontend panel', async () => {
     await settle();
     tree = h.render({ updates });
     assert.equal(find(tree, 'Field', 'Update available').props.description, 'Version 0.6.0 (1.0 MB).');
-    all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Download 0.6.0').props.onClick();
+    all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Update to 0.6.0').props.onClick();
     assert.deepEqual(h.calls.at(-1).args, ['0.6.0']);
-    h.answer('perform_update', { ok: true, path: '/home/deck/Downloads/DeckyLS-0.6.0.zip', version: '0.6.0', sha256: 'x' });
+    h.answer('perform_update', { ok: true, path: '/home/deck/Downloads/DeckyLS-0.6.0.zip', plugin: 'X', version: '0.6.0', sha256: 'x' });
     await settle();
     tree = h.render({ updates });
     assert.ok(find(tree, 'Field', '0.6.0 downloaded'));

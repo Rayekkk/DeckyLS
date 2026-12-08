@@ -7,7 +7,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useCallback, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection } from "./about";
+import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "./about";
 import { Result } from "./result";
 import {
   ActionButton, colors, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, staleNote, statusPlaceholder,
@@ -213,6 +213,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
 
   return (
     <>
+      {updates && <UpdateBanner controller={updates} onOpen={() => setPage("about")} />}
       {view.error && <PanelSection>{infoRow(staleNote(Date.now() - view.readAt), view.error)}</PanelSection>}
 
       {(!installed || !ls.dll || state.error || state.config_error || state.rivals.length > 0) && (
@@ -410,6 +411,7 @@ const LsIcon = () => (
 export default definePlugin(() => {
   // The updater belongs to the plugin, not the panel: closing the menu keeps a check or download going.
   const updates = new UpdateController({ check: checkUpdates, download: performUpdate }, "deckyls");
+  updates.watch();
   return {
     name: "DeckyLS",
     titleView: <div className={staticClasses.Title}>DeckyLS</div>,

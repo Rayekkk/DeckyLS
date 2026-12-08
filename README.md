@@ -44,7 +44,7 @@ for the running game and tells you whether frame generation really runs.
 | System | SteamOS in Gaming Mode (or another x86_64 Linux) with [Decky Loader](https://decky.xyz) |
 | Lossless Scaling | Bought and installed from [Steam](https://store.steampowered.com/app/993090/Lossless_Scaling/), switched to the **lsfg-vk** branch: **Lossless Scaling → Properties → Betas → lsfg-vk** |
 | Games | Games that render through Vulkan, which includes Proton games (DirectX through DXVK or VKD3D-Proton). OpenGL games are not supported by lsfg-vk |
-| Network | Once, to download lsfg-vk from `builds.lsfg-vk.dev` |
+| Network | Once, to download lsfg-vk from `builds.lsfg-vk.dev`; GitHub for plugin updates (when Decky starts, then once a day) |
 
 Tested on a Legion Go 2 (SteamOS, Decky Loader 3.3) with Nine Sols under Proton 11. Flatpak apps
 (for example emulators from Flathub) are not supported yet.
@@ -65,8 +65,9 @@ switch back in **Decky Settings → General → Store channel → Default**.
 
 ### Updating
 
-**About → Check for updates** (the last row of the panel) finds a newer DeckyLS release and downloads its ZIP to
-your Downloads folder, checked against GitHub's size and SHA-256; install it the same way as above. lsfg-vk and your
+**About → Check for updates** (the last row of the panel) finds a newer DeckyLS release. **Update to <version>** saves
+its ZIP to your Downloads folder, checked against GitHub's size and SHA-256, and opens Decky's install window;
+confirm it to update. lsfg-vk and your
 game settings stay as they are. When a release comes with a newer lsfg-vk, the **lsfg-vk** section offers
 **Update lsfg-vk to …**.
 
