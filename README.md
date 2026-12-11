@@ -15,7 +15,7 @@
 
 </div>
 
-<table>
+<table align="center">
 <tr>
 <td align="center" width="50%"><a href="docs/screenshots/panel.png"><img src="docs/screenshots/panel.png" alt="DeckyLS while Katana ZERO runs at 3×, with flow scale, performance mode and status" width="340"></a><br><a href="docs/GUIDE.md#the-running-game">The game you are playing</a></td>
 <td align="center" width="50%"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" alt="List of installed games with an On / Off switch for each" width="340"></a><br><a href="docs/GUIDE.md#games">All your games</a></td>
