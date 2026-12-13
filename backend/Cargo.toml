@@ -1,0 +1,48 @@
+# DeckyLS's backend, built for both processors by scripts/build-backend.sh. dk and drl-plugin are copies kept by
+# DeckyKit's `kit sync` (shared/rust); change them there.
+[workspace]
+resolver = "3"
+members = [".", "dk", "drl-plugin"]
+
+# what dk and drl-plugin take from the workspace they are in
+[workspace.package]
+edition = "2024"
+repository = "https://github.com/DeckyReloaded/decky-reloaded"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[package]
+name = "backend"
+version = "2.0.0"
+edition.workspace = true
+license = "BSD-3-Clause"
+publish = false
+
+[dependencies]
+deckykit = { path = "dk" }
+drl-plugin = { path = "drl-plugin" }
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
+regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+tar = { version = "0.4", default-features = false }
+tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
+toml = { version = "0.9", default-features = false, features = ["std", "parse", "serde", "preserve_order"] }
+
+[dev-dependencies]
+# xz archives for the tests of install.rs
+lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "encoder"] }
+
+[target.'cfg(unix)'.dependencies]
+nix = { version = "0.30", default-features = false, features = ["fs"] }
+
+[lints]
+workspace = true
+
+# panics stay "unwind" (the default): dk::rpc answers a panicking call instead of ending the plugin
+[profile.release]
+lto = "thin"
+strip = true

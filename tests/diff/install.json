@@ -1,0 +1,27 @@
+{
+ "name": "DeckyLS",
+ "home": "install/home",
+ "steps": [
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "install_lsfg"
+  },
+  {
+   "call": "install_lsfg"
+  },
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "remove_lsfg"
+  },
+  {
+   "call": "get_state"
+  }
+ ],
+ "ignore_keys": [
+  "checked_at"
+ ]
+}

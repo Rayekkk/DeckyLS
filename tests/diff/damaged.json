@@ -1,0 +1,52 @@
+{
+ "name": "DeckyLS",
+ "home": "damaged/home",
+ "ignore": [
+  "cannot be read \\(.*?\\)\\. Press",
+  "corrupt-\\d{8}T\\d{6}Z-[0-9a-f]{6}"
+ ],
+ "steps": [
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "remove_profile",
+   "args": [
+    [
+     "10"
+    ]
+   ]
+  },
+  {
+   "call": "install_lsfg"
+  },
+  {
+   "call": "reset_config"
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10"
+    ],
+    "Ten",
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    10
+   ]
+  }
+ ],
+ "ignore_keys": [
+  "checked_at"
+ ]
+}

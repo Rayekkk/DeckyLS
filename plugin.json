@@ -5,7 +5,7 @@
   "api_version": 1,
   "main": "main.py",
   "bin": "dist/index.js",
-  "version": "1.1.0",
+  "version": "2.0.0",
   "publish": {
     "tags": [
       "graphics",
@@ -16,5 +16,11 @@
     ],
     "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
     "image": "https://raw.githubusercontent.com/Rayekkk/DeckyLS/main/docs/logo.webp"
+  },
+  "decky_reloaded": {
+    "backend": {
+      "x86_64": "bin/backend-x86_64"
+    },
+    "protocol": 1
   }
 }

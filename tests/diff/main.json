@@ -1,0 +1,302 @@
+{
+ "name": "DeckyLS",
+ "home": "main/home",
+ "programs": {
+  "lsfg-vk-cli": {
+   "stdout": "lsfg-vk-cli 2.0.0\nInstalled lsfg-vk-layer version: 2.0.0\nThe healthcheck did not find any issues.\n"
+  },
+  "journalctl": {
+   "stdout": "(lsfg-vk) [INFO]: Loading config\nother line\n(lsfg-vk) [INFO]: Using profile with name 'Game Ten' (identified via 10)\n"
+  }
+ },
+ "steps": [
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "get_state",
+   "args": [
+    10,
+    "Game Ten"
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    10,
+    "Game Ten"
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    2147483653,
+    "My Shortcut"
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    true,
+    [
+     "odd",
+     {
+      "x": 1.5
+     }
+    ]
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    5.0,
+    null
+   ]
+  },
+  {
+   "call": "get_state",
+   "args": [
+    1,
+    "a",
+    3
+   ]
+  },
+  {
+   "call": "set_profile"
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "20"
+    ],
+    "  Twenty  ",
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    },
+    10,
+    "Game Ten"
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "20"
+    ],
+    5,
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [],
+    "x",
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10"
+    ],
+    "",
+    {
+     "multiplier": 9,
+     "flow_scale": 1.0,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10"
+    ],
+    "",
+    {
+     "multiplier": 2.0,
+     "flow_scale": 1.0,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10"
+    ],
+    "",
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false,
+     "extra": 1
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10",
+     "Ten.exe"
+    ],
+    "",
+    {
+     "multiplier": 4,
+     "flow_scale": 0.335,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "2147483653",
+     "Short Cut.exe"
+    ],
+    "",
+    {
+     "multiplier": 1,
+     "flow_scale": 1,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "set_fp16",
+   "args": [
+    "no"
+   ]
+  },
+  {
+   "call": "set_fp16",
+   "args": [
+    false,
+    10,
+    "Game Ten"
+   ]
+  },
+  {
+   "call": "remove_profile",
+   "args": [
+    "999"
+   ]
+  },
+  {
+   "call": "remove_profile",
+   "args": [
+    [
+     "999"
+    ]
+   ]
+  },
+  {
+   "call": "remove_profile",
+   "args": [
+    [
+     "Ten.exe"
+    ],
+    10
+   ]
+  },
+  {
+   "parallel": [
+    {
+     "call": "get_state",
+     "args": [
+      10
+     ]
+    },
+    {
+     "call": "get_state"
+    },
+    {
+     "call": "get_state",
+     "args": [
+      2147483653,
+      "x"
+     ]
+    }
+   ]
+  },
+  {
+   "call": "set_fp16",
+   "args": [
+    true
+   ]
+  },
+  {
+   "call": "install_lsfg",
+   "args": [
+    0,
+    "x"
+   ]
+  },
+  {
+   "call": "remove_lsfg"
+  },
+  {
+   "call": "reset_config"
+  },
+  {
+   "call": "check_for_updates"
+  },
+  {
+   "call": "perform_update",
+   "args": [
+    "0.0.1"
+   ]
+  },
+  {
+   "call": "perform_update"
+  },
+  {
+   "call": "check_for_updates",
+   "args": [
+    1
+   ]
+  },
+  {
+   "lifecycle": "unload"
+  },
+  {
+   "lifecycle": "uninstall"
+  }
+ ],
+ "ignore_keys": [
+  "checked_at"
+ ]
+}

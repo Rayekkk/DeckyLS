@@ -2,6 +2,15 @@
 
 All notable changes to DeckyLS, newest first.
 
+## [2.0.0] - 2026-12-13
+
+### 🔧 Changed
+
+- **Plugin:** the backend is a native program instead of Python. Settings, installed lsfg-vk files and every
+  function in the panel stay as they were.
+- **Plugin:** when lsfg-vk's config file cannot be read, the reason in the panel is worded differently.
+- **Plugin:** offered for x86_64 devices only, the only ones lsfg-vk runs on.
+
 ## [1.1.0] - 2026-12-08
 
 ### ✨ Added

@@ -1,0 +1,483 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// Copyright (c) 2026 Rayek
+
+//! Install, check and remove the official lsfg-vk build in ~/.local.
+//!
+//! DeckyLS never ships or changes lsfg-vk (CC BY-NC-ND 4.0): it downloads the author's unmodified release archive
+//! from builds.lsfg-vk.dev, checks it against the hash pinned here and unpacks it the way the author's install guide
+//! does (`tar -xf ... -C ~/.local`). The files it wrote are recorded so that removal deletes exactly those.
+
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use dk::fs::{
+    Content, Json, Status, WriteOptions, load_json, remove_json, write_atomic, write_json,
+};
+use dk::{Error, json};
+use serde_json::Value;
+
+use crate::py;
+
+pub const LSFG_VERSION: &str = "2.0.0";
+const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz";
+/// The download and any redirect stay on the author's build server.
+const HOSTS: &[&str] = &["builds.lsfg-vk.dev"];
+const SHA256: &str = "08bdbdf373a111022df87dac7aa87e3b564bb841f961552e3ca85fea12b5aa74";
+/// The 2.0.0 archive is 0.5 MiB.
+const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
+/// What the archive may unpack to, in all (its files are about 3 MiB).
+const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
+const TOP_DIRS: &[&str] = &["bin", "lib", "share"];
+const HEALTHY: &str = "did not find any issues";
+/// Python's class for the refusals of this module (`lsfg_install.InstallError`).
+pub const INSTALL_ERROR: &str = "InstallError";
+
+fn install_error(message: impl Into<String>) -> Error {
+    Error::new(INSTALL_ERROR, message)
+}
+
+/// The pinned archive from builds.lsfg-vk.dev, checked against its SHA-256.
+pub async fn download() -> Result<Vec<u8>, Error> {
+    let options = dk::net::Options {
+        limit: MAX_DOWNLOAD,
+        ..dk::net::Options::hosts(HOSTS)
+    };
+    dk::net::get(URL, Some(SHA256), &options)
+        .await
+        .map_err(|e| match e.kind {
+            "TooLarge" => install_error(
+                "The lsfg-vk download is larger than expected; nothing was installed.",
+            ),
+            "Mismatch" => install_error(
+                "The lsfg-vk download does not match the expected release; nothing was installed.",
+            ),
+            _ => install_error(format!(
+                "Could not download lsfg-vk from builds.lsfg-vk.dev: {e}"
+            )),
+        })
+}
+
+/// `posixpath.normpath`.
+fn normpath(path: &str) -> String {
+    if path.is_empty() {
+        return ".".into();
+    }
+    let lead = match (
+        path.starts_with("//"),
+        path.starts_with("///"),
+        path.starts_with('/'),
+    ) {
+        (true, false, _) => "//",
+        (_, _, true) => "/",
+        _ => "",
+    };
+    let mut parts: Vec<&str> = vec![];
+    for part in path.split('/') {
+        match part {
+            "" | "." => {}
+            ".." if lead.is_empty() && parts.last().is_none_or(|p| *p == "..") => parts.push(".."),
+            ".." if !parts.is_empty() => {
+                parts.pop();
+            }
+            ".." => {}
+            part => parts.push(part),
+        }
+    }
+    let joined = format!("{lead}{}", parts.join("/"));
+    if joined.is_empty() {
+        ".".into()
+    } else {
+        joined
+    }
+}
+
+/// A file of the archive: its path under the prefix, content and mode.
+pub type Planned = (PathBuf, Vec<u8>, u32);
+
+/// (relative path, content, mode) for every file, refusing anything that could land outside its prefix.
+fn members(archive: &[u8]) -> Result<Vec<(String, Vec<u8>, u32)>, Error> {
+    let unreadable = |e: &dyn std::fmt::Display| {
+        install_error(format!("The lsfg-vk archive cannot be read: {e}"))
+    };
+    let mut tar_bytes = vec![];
+    lzma_rust2::XzReader::new(archive, false)
+        .take(MAX_UNPACKED)
+        .read_to_end(&mut tar_bytes)
+        .map_err(|e| unreadable(&e))?;
+    let mut tar = tar::Archive::new(tar_bytes.as_slice());
+    let mut files = vec![];
+    for entry in tar.entries().map_err(|e| unreadable(&e))? {
+        let mut entry = entry.map_err(|e| unreadable(&e))?;
+        let raw = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
+        let kind = entry.header().entry_type();
+        // tarfile names a folder without its trailing slashes
+        let raw = if kind.is_dir() {
+            raw.trim_end_matches('/').to_owned()
+        } else {
+            raw
+        };
+        let name = normpath(&raw);
+        if name == "." {
+            continue;
+        }
+        if raw.starts_with('/')
+            || name.starts_with("..")
+            || !TOP_DIRS.contains(&name.split('/').next().unwrap_or(""))
+        {
+            return Err(install_error(format!(
+                "Unexpected path in the lsfg-vk archive: {raw}"
+            )));
+        }
+        if kind.is_dir() {
+            continue;
+        }
+        if !(kind.is_file() || kind.is_contiguous() || kind.is_gnu_sparse()) {
+            return Err(install_error(format!(
+                "Unexpected entry type in the lsfg-vk archive: {raw}"
+            )));
+        }
+        let mode = entry.header().mode().map_err(|e| unreadable(&e))?;
+        let mut content = vec![];
+        entry
+            .read_to_end(&mut content)
+            .map_err(|e| unreadable(&e))?;
+        files.push((name, content, mode));
+    }
+    if files.is_empty() {
+        return Err(install_error("The lsfg-vk archive is empty."));
+    }
+    Ok(files)
+}
+
+/// Every file of the archive under prefix (~/.local), all checked before anything is written.
+pub fn plan(archive: &[u8], prefix: &Path) -> Result<Vec<Planned>, Error> {
+    Ok(members(archive)?
+        .into_iter()
+        .map(|(name, content, mode)| {
+            (
+                name.split('/')
+                    .fold(prefix.to_owned(), |p, part| p.join(part)),
+                content,
+                mode,
+            )
+        })
+        .collect())
+}
+
+/// Write the planned files; returns their paths.
+pub fn install(files: &[Planned]) -> Result<Vec<PathBuf>, Error> {
+    for (dest, content, mode) in files {
+        let mode = match mode & 0o755 {
+            0 => 0o644, // dk_fs: `mode or 0o644`
+            mode => mode,
+        };
+        let options = WriteOptions {
+            mode: Some(mode),
+            ..Default::default()
+        };
+        write_atomic(dest, Content::Bytes(content), &options)?;
+    }
+    Ok(files.iter().map(|(dest, _, _)| dest.clone()).collect())
+}
+
+/// Delete the recorded files; folders such as ~/.local/bin stay, other software uses them. Returns
+/// (path, reason) for the files that could not be deleted.
+pub fn uninstall(files: &[String]) -> Vec<(String, String)> {
+    let mut failed: Vec<(String, String)> = vec![];
+    for path in files {
+        match std::fs::remove_file(path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {} // already gone, which is what removing it was for
+            Err(e) => {
+                let reason = Error::from(e).shown();
+                match failed.iter_mut().find(|(p, _)| p == path) {
+                    Some(known) => known.1 = reason,
+                    None => failed.push((path.clone(), reason)),
+                }
+            }
+        }
+    }
+    failed
+}
+
+fn valid_manifest(data: &Value) -> Result<(), String> {
+    let ok = data.get("version").is_some_and(Value::is_string)
+        && data
+            .get("files")
+            .and_then(Value::as_array)
+            .is_some_and(|f| f.iter().all(Value::is_string));
+    match ok && data.is_object() {
+        true => Ok(()),
+        false => Err("not a list of installed files".into()),
+    }
+}
+
+/// What DeckyLS installed: `{"version": ..., "files": [...]}`, kept in the plugin's settings folder.
+pub struct Manifest {
+    path: PathBuf,
+    /// Why the list could not be read; the panel shows it.
+    pub problem: String,
+    pub version: String,
+    pub files: Vec<String>,
+}
+
+impl Manifest {
+    pub fn open(path: PathBuf) -> Self {
+        let options = Json {
+            validate: Some(&valid_manifest),
+            ..Default::default()
+        };
+        let (value, problem) = match load_json(&path, Value::Null, &options) {
+            Ok(loaded) if loaded.status == Status::Lost => (Value::Null, Some(loaded.detail)),
+            Ok(loaded) => (loaded.value, None),
+            // unreadable for now (permissions, I/O): nothing is touched, nothing is assumed
+            Err(e) => (Value::Null, Some(e.shown())),
+        };
+        let text = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+        let files = value["files"]
+            .as_array()
+            .map(|f| f.iter().map(text).collect())
+            .unwrap_or_default();
+        Self {
+            path,
+            problem: problem
+                .map(|d| format!("DeckyLS's list of installed lsfg-vk files cannot be read ({d})."))
+                .unwrap_or_default(),
+            version: text(&value["version"]),
+            files,
+        }
+    }
+
+    pub fn save(&mut self, version: &str, files: Vec<String>) -> Result<(), Error> {
+        write_json(
+            &self.path,
+            &json!({"version": version, "files": files}),
+            &Json::default(),
+        )?;
+        (self.version, self.files) = (version.to_owned(), files);
+        Ok(())
+    }
+
+    pub fn clear(&mut self) -> Result<(), Error> {
+        remove_json(&self.path, false)?;
+        (self.version, self.files) = (String::new(), vec![]);
+        Ok(())
+    }
+}
+
+#[cfg(unix)]
+fn executable(path: &Path) -> bool {
+    nix::unistd::access(path, nix::unistd::AccessFlags::X_OK).is_ok()
+}
+
+#[cfg(not(unix))]
+fn executable(path: &Path) -> bool {
+    path.exists()
+}
+
+/// `shutil.which(name)`: the first file on PATH this user may run, as `os.path.join(folder, name)` names it.
+fn which(name: &str) -> Option<String> {
+    let path = std::env::var("PATH").unwrap_or_else(|_| "/bin:/usr/bin".into());
+    path.split(':').find_map(|dir| {
+        let found = match dir {
+            "" => name.to_owned(),
+            dir if dir.ends_with('/') => format!("{dir}{name}"),
+            dir => format!("{dir}/{name}"),
+        };
+        let p = Path::new(&found);
+        (p.exists() && executable(p) && !p.is_dir()).then_some(found)
+    })
+}
+
+/// lsfg-vk-cli in ~/.local/bin, else on PATH; "" when lsfg-vk is not installed.
+pub fn find_cli(home: &Path) -> String {
+    let local = home.join(".local").join("bin").join("lsfg-vk-cli");
+    if executable(&local) {
+        return local.to_string_lossy().into_owned();
+    }
+    which("lsfg-vk-cli").unwrap_or_default()
+}
+
+/// lsfg-vk's own verdict on the installation; null when lsfg-vk is not installed.
+pub async fn healthcheck(cli: &str) -> Value {
+    if cli.is_empty() {
+        return Value::Null;
+    }
+    let output = dk::process::run(
+        &[cli, "healthcheck"],
+        Duration::from_secs(20),
+        Default::default(),
+    )
+    .await;
+    let output = match output {
+        Ok(output) => output,
+        // its text has the program's full path, with the user's name in it
+        Err(e) if e.name() == "TimeoutExpired" => {
+            return json!({"ok": false, "text": "lsfg-vk-cli did not answer within 20 s.", "version": ""});
+        }
+        Err(e) => {
+            let reason = match e.errno() {
+                Some(_) => e.shown(),
+                None => e.name().to_owned(),
+            };
+            return json!({"ok": false, "text": format!("lsfg-vk-cli could not run: {reason}"), "version": ""});
+        }
+    };
+    let text = output.stdout_text() + &output.stderr_text();
+    let text = py::strip(&text);
+    let mut version = "";
+    for line in py::splitlines(text) {
+        if let Some(rest) = line.strip_prefix("Installed lsfg-vk-layer version:") {
+            version = py::strip(rest);
+        }
+    }
+    json!({"ok": output.returncode == 0 && text.contains(HEALTHY), "text": text, "version": version})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::tests::TempDir;
+
+    /// An xz tar of these entries: (name, type flag, content).
+    fn archive(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
+        let mut builder = tar::Builder::new(vec![]);
+        for (name, kind, content) in entries {
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::new(*kind));
+            header.set_size(content.len() as u64);
+            header.set_mode(if *kind == b'5' { 0o755 } else { 0o777 });
+            let bytes = header.as_mut_bytes();
+            bytes[..100].fill(0);
+            bytes[..name.len()].copy_from_slice(name.as_bytes());
+            header.set_cksum();
+            builder.append(&header, *content).unwrap();
+        }
+        let tar = builder.into_inner().unwrap();
+        let mut out = vec![];
+        let mut writer =
+            lzma_rust2::XzWriter::new(&mut out, lzma_rust2::XzOptions::default()).unwrap();
+        std::io::Write::write_all(&mut writer, &tar).unwrap();
+        writer.finish().unwrap();
+        out
+    }
+
+    #[test]
+    fn paths_are_normalised_like_posixpath() {
+        assert_eq!(normpath("./bin/x"), "bin/x");
+        assert_eq!(normpath("bin//../lib/./y/"), "lib/y");
+        assert_eq!(normpath("../x"), "../x");
+        assert_eq!(normpath("/../x"), "/x");
+        assert_eq!(normpath("//x"), "//x");
+        assert_eq!(normpath("."), ".");
+    }
+
+    #[test]
+    fn only_files_under_bin_lib_share_are_planned() {
+        let prefix = Path::new("/home/deck/.local");
+        let good = archive(&[
+            ("./", b'5', b""),
+            ("bin/", b'5', b""),
+            ("bin/lsfg-vk-cli", b'0', b"x"),
+        ]);
+        assert_eq!(
+            plan(&good, prefix).unwrap(),
+            vec![(prefix.join("bin").join("lsfg-vk-cli"), b"x".to_vec(), 0o777)]
+        );
+        let message = |entries: &[(&str, u8, &[u8])]| {
+            plan(&archive(entries), prefix)
+                .unwrap_err()
+                .message()
+                .to_owned()
+        };
+        assert_eq!(
+            message(&[("etc/x", b'0', b"")]),
+            "Unexpected path in the lsfg-vk archive: etc/x"
+        );
+        assert_eq!(
+            message(&[("bin/../../x", b'0', b"")]),
+            "Unexpected path in the lsfg-vk archive: bin/../../x"
+        );
+        assert_eq!(
+            message(&[("/bin/x", b'0', b"")]),
+            "Unexpected path in the lsfg-vk archive: /bin/x"
+        );
+        assert_eq!(
+            message(&[("lib/l", b'2', b"")]),
+            "Unexpected entry type in the lsfg-vk archive: lib/l"
+        );
+        assert_eq!(
+            message(&[("share/", b'5', b"")]),
+            "The lsfg-vk archive is empty."
+        );
+        assert!(
+            plan(b"not xz", prefix)
+                .unwrap_err()
+                .message()
+                .starts_with("The lsfg-vk archive cannot be read: ")
+        );
+    }
+
+    #[test]
+    fn install_and_uninstall_touch_exactly_the_listed_files() {
+        let dir = TempDir::new();
+        let files = plan(
+            &archive(&[("bin/a", b'0', b"1"), ("share/x/b", b'0', b"2")]),
+            &dir.0,
+        )
+        .unwrap();
+        let written = install(&files).unwrap();
+        assert_eq!(std::fs::read(dir.join("share/x/b")).unwrap(), b"2");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(dir.join("bin/a"))
+                .unwrap()
+                .permissions()
+                .mode()
+                & 0o777;
+            assert_eq!(mode, 0o755);
+        }
+        let mut paths: Vec<String> = written
+            .iter()
+            .map(|p| p.to_string_lossy().into_owned())
+            .collect();
+        paths.push(dir.join("gone").to_string_lossy().into_owned());
+        std::fs::create_dir(dir.join("folder")).unwrap();
+        paths.push(dir.join("folder").to_string_lossy().into_owned());
+        let failed = uninstall(&paths);
+        assert_eq!(failed.len(), 1);
+        assert!(dir.join("share/x").is_dir() && !dir.join("bin/a").exists());
+    }
+
+    #[test]
+    fn the_manifest_is_kept_and_a_damaged_one_reported() {
+        let dir = TempDir::new();
+        let path = dir.join("installed.json");
+        let mut manifest = Manifest::open(path.clone());
+        assert_eq!((manifest.problem.as_str(), manifest.files.len()), ("", 0));
+        manifest.save("2.0.0", vec!["/a".into()]).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(&path).unwrap(),
+            "{\n \"version\": \"2.0.0\",\n \"files\": [\n  \"/a\"\n ]\n}\n"
+        );
+        let again = Manifest::open(path.clone());
+        assert_eq!(
+            (again.version.as_str(), again.files.clone()),
+            ("2.0.0", vec!["/a".to_owned()])
+        );
+        manifest.clear().unwrap();
+        assert!(!path.exists());
+        std::fs::write(&path, r#"{"version": 1, "files": []}"#).unwrap();
+        let damaged = Manifest::open(path);
+        assert!(
+            damaged
+                .problem
+                .starts_with("DeckyLS's list of installed lsfg-vk files cannot be read ("),
+            "{}",
+            damaged.problem
+        );
+        assert!(damaged.files.is_empty());
+    }
+}

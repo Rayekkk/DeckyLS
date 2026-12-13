@@ -1,1 +1,4 @@
 * text=auto eol=lf
+# Steam writes these with CRLF; the comparison fixtures keep them as they are
+tests/diff/**/*.acf -text
+tests/diff/**/*.vdf -text

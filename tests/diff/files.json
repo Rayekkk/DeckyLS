@@ -1,0 +1,55 @@
+{
+ "name": "DeckyLS",
+ "home": "files/home",
+ "programs": {
+  "lsfg-vk-cli": {
+   "stdout": "something is wrong\n",
+   "code": 1
+  }
+ },
+ "steps": [
+  {
+   "call": "get_state"
+  },
+  {
+   "call": "set_fp16",
+   "args": [
+    true
+   ]
+  },
+  {
+   "call": "reset_config"
+  },
+  {
+   "call": "reset_config"
+  },
+  {
+   "call": "remove_lsfg"
+  },
+  {
+   "call": "remove_lsfg"
+  },
+  {
+   "call": "set_profile",
+   "args": [
+    [
+     "10"
+    ],
+    "Ten",
+    {
+     "multiplier": 3,
+     "flow_scale": 0.5,
+     "performance_mode": false,
+     "override_present_mode": true,
+     "preserve_swapchain_image_count": false
+    }
+   ]
+  },
+  {
+   "call": "get_state"
+  }
+ ],
+ "ignore_keys": [
+  "checked_at"
+ ]
+}

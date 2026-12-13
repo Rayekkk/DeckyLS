@@ -121,8 +121,10 @@ panel shows.
 
 Not tested yet: non-Steam games, native Linux games that use Vulkan, and Linux systems other than SteamOS.
 
-Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. About 185 automated
-backend tests run on Linux and Windows, and the panel has its own tests.
+Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. The backend's automated
+tests run on Linux and Windows, and the panel has its own tests. Since 2.0.0 the backend is a native
+program; its answers and the files it writes were compared with those of 1.1.0, the last version in
+Python, on the same inputs.
 
 DeckyLS installs lsfg-vk into your home folder and edits its config file. It is provided as is, without
 warranty (see [LICENSE](../LICENSE)); use it at your own risk.
@@ -161,6 +163,10 @@ lsfg-vk logs through the Steam client into the user journal. The **Status** line
 lsfg-vk picked since the game started (`journalctl --user`) and compares it with the game's
 profile.
 
+The backend is a native program written in Rust (`bin/backend-x86_64`). Under Decky Loader,
+`main.py` only starts it; the `lsfg_*.py` and `dk_*.py` files are only placeholders for the updater of
+DeckyLS 1.x, which requires them.
+
 lsfg-vk is not part of the plugin. It is licensed CC BY-NC-ND 4.0, so DeckyLS never changes or
 ships it: **Install lsfg-vk** downloads the author's release archive from `builds.lsfg-vk.dev`,
 accepts it only if its SHA-256 matches the hash pinned in this release, refuses any entry that
@@ -171,14 +177,16 @@ file.
 
 ## Development
 
-Requires Node.js 24 and Python 3.14.
+Requires Node.js 24, Rust through rustup (the toolchain and both musl targets are pinned in
+`backend/rust-toolchain.toml`) and Python 3.14.
 
 ```bash
 npm ci --ignore-scripts --no-audit --no-fund
 npm run typecheck      # frontend types
 npm run test:frontend  # panel regression tests
-npm run test:backend   # Python backend tests
-npm run build          # compile the frontend
+npm run test:backend   # the panel calls only methods the backend has
+npm run test:rust      # backend: format, clippy, tests (Windows and WSL), cargo deny
+npm run build          # compile the frontend and the backend (bin/backend-x86_64)
 npm run package        # create artifacts/DeckyLS-<version>.zip and its .sha256
 npm run check          # all of the above
 ```

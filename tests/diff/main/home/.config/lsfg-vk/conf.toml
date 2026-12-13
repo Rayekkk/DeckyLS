@@ -1,0 +1,18 @@
+# my own lsfg-vk settings
+version = 2
+
+[global]
+allow_fp16 = true
+"dll" = "/path/with spaces/Lossless.dll"
+
+[[profile]]
+name = "Game Ten"
+active_in = "10"
+multiplier = 3
+flow_scale = 0.8
+
+[[profile]]
+name = "By hand"
+active_in = ["999", "Hand.exe"]
+multiplier = 2
+pacing_mode = "none"
