@@ -521,6 +521,39 @@ mod posix {
     }
 
     #[test]
+    fn a_link_to_a_missing_file_is_written_through_as_realpath_resolves_it() {
+        // dk_fs: os.path.realpath without strict; the target's folder is made, the link stays
+        let dir = TempDir::new();
+        std::fs::create_dir(dir.join("cfg")).unwrap();
+        symlink("../dotfiles/lsfg/conf.toml", dir.join("cfg/conf.toml")).unwrap();
+        let user = WriteOptions {
+            no_links: Some(false),
+            ..plain()
+        };
+        write_atomic(&dir.join("cfg/conf.toml"), Content::Bytes(b"new"), &user).unwrap();
+        assert!(dir.join("cfg/conf.toml").is_symlink(), "the link stays");
+        assert_eq!(read(&dir.join("dotfiles/lsfg/conf.toml")), b"new");
+        // a link to a link to a missing file, and a loop, which stops on the link's own name
+        symlink(dir.join("cfg/conf.toml.bak"), dir.join("bak")).unwrap();
+        symlink("missing.bak", dir.join("cfg/conf.toml.bak")).unwrap();
+        write_atomic(&dir.join("bak"), Content::Bytes(b"copy"), &user).unwrap();
+        assert_eq!(read(&dir.join("cfg/missing.bak")), b"copy");
+        symlink("loop", dir.join("loop")).unwrap();
+        let e = write_atomic(&dir.join("loop"), Content::Bytes(b"x"), &user).unwrap_err();
+        assert_eq!(
+            (e.name(), e.message()),
+            (UNSAFE_PATH, "loop is not a regular file")
+        );
+        assert_eq!(realpath(&dir.join("loop")), dir.join("loop"));
+        // the strict mode still refuses the link
+        let strict = WriteOptions {
+            no_links: Some(true),
+            ..plain()
+        };
+        assert!(write_atomic(&dir.join("cfg/conf.toml"), Content::Bytes(b"x"), &strict).is_err());
+    }
+
+    #[test]
     fn a_symlinked_file_is_refused_with_no_links_and_written_through_for_a_user() {
         let dir = TempDir::new();
         let (target, link) = (dir.join("target"), dir.join("link"));

@@ -131,12 +131,50 @@ fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// Most links followed on one path before the rest is kept as it is (Linux's own limit).
+const MAX_LINKS: usize = 40;
+
+/// `os.path.realpath(path)` (not strict) of an absolute path: every link followed, relative to its folder, also to a
+/// file or folder that does not exist yet (that part is kept as named); a loop stops after [`MAX_LINKS`] links.
+fn realpath(path: &Path) -> PathBuf {
+    let parts = |p: &Path| -> Vec<std::ffi::OsString> {
+        p.components()
+            .filter_map(|c| match c {
+                Component::Normal(n) => Some(n.to_owned()),
+                Component::ParentDir => Some("..".into()),
+                _ => None,
+            })
+            .collect()
+    };
+    let mut todo: Vec<std::ffi::OsString> = parts(path).into_iter().rev().collect();
+    let mut out = PathBuf::from("/");
+    let mut links = 0;
+    while let Some(part) = todo.pop() {
+        if part == ".." {
+            out.pop();
+            continue;
+        }
+        let next = out.join(&part);
+        match std::fs::read_link(&next) {
+            Ok(target) if links < MAX_LINKS => {
+                links += 1;
+                if target.is_absolute() {
+                    out = PathBuf::from("/");
+                }
+                todo.extend(parts(&target).into_iter().rev());
+            }
+            _ => out = next, // not a link, missing, or too many links: kept as named
+        }
+    }
+    out
+}
+
 /// (folder, leaf, strict) of a write or read; a user plugin's symlinked file is followed here.
 fn target(path: &Path, no_links: Option<bool>) -> Result<(PathBuf, String, bool), Error> {
     let strict = strict(no_links);
     let mut path = normalize(path);
     if !strict && path.is_symlink() {
-        path = std::fs::canonicalize(&path)?;
+        path = realpath(&path);
     }
     let leaf = path
         .file_name()

@@ -435,6 +435,80 @@ fn a_refused_connection_is_a_network_error() {
             "{}",
             e.message
         );
+        #[cfg(target_os = "linux")]
+        assert_eq!(
+            e.message,
+            "could not connect ([Errno 111] Connection refused)"
+        );
         assert!(!e.tls);
+    });
+}
+
+/// The texts DeckyLS 1.x showed (Python on SteamOS's glibc), whatever libc the backend was built with.
+#[test]
+fn connection_failures_read_as_in_python() {
+    let gai =
+        |text: &str| std::io::Error::other(format!("failed to lookup address information: {text}"));
+    assert_eq!(
+        reason(&gai("Name does not resolve")),
+        "[Errno -2] Name or service not known"
+    );
+    assert_eq!(
+        reason(&gai("Name or service not known")),
+        "[Errno -2] Name or service not known"
+    );
+    assert_eq!(
+        reason(&gai("Try again")),
+        "[Errno -3] Temporary failure in name resolution"
+    );
+    assert_eq!(
+        reason(&gai("something new")),
+        "failed to lookup address information: something new"
+    );
+    #[cfg(unix)]
+    {
+        let refused = std::io::Error::from_raw_os_error(111);
+        assert_eq!(reason(&refused), "[Errno 111] Connection refused");
+        let timeout = std::io::Error::from_raw_os_error(110);
+        assert_eq!(reason(&timeout), "[Errno 110] Connection timed out");
+    }
+    assert_eq!(
+        network(&"timed out").message,
+        "could not connect (timed out)"
+    ); // Python's socket.timeout
+    assert_eq!(
+        reason(&std::io::Error::other("tls: bad certificate")),
+        "tls: bad certificate"
+    );
+}
+
+#[test]
+fn an_unknown_host_reads_as_pythons_gaierror() {
+    if !cpu_supported() {
+        return;
+    }
+    block_on(async {
+        let hosts: &[&str] = &["deckykit-test.invalid"];
+        let e = get(
+            "https://deckykit-test.invalid/",
+            None,
+            &Options::hosts(hosts),
+        )
+        .await
+        .unwrap_err();
+        // -2 with a DNS server, -3 without a network
+        #[cfg(target_os = "linux")]
+        assert!(
+            e.message == "could not connect ([Errno -2] Name or service not known)"
+                || e.message
+                    == "could not connect ([Errno -3] Temporary failure in name resolution)",
+            "{}",
+            e.message
+        );
+        assert!(
+            e.message.starts_with("could not connect ("),
+            "{}",
+            e.message
+        );
     });
 }

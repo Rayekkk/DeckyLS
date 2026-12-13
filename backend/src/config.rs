@@ -486,6 +486,34 @@ mod tests {
         assert!(e.contains("(at line 2, column"), "{e}");
     }
 
+    /// dotfiles: conf.toml and its backup may be links to files that do not exist yet; 1.x wrote through them.
+    #[cfg(unix)]
+    #[test]
+    fn links_to_missing_files_are_written_through() {
+        use std::os::unix::fs::symlink;
+        let dir = TempDir::new();
+        std::fs::create_dir(dir.join("lsfg-vk")).unwrap();
+        let path = dir.join("lsfg-vk/conf.toml");
+        symlink("../dotfiles/conf.toml", &path).unwrap();
+        let mut data = load(&path).unwrap();
+        set_global(&mut data, "allow_fp16", Value::Boolean(false));
+        save(&path, &mut data).unwrap();
+        assert!(path.is_symlink());
+        let written = std::fs::read_to_string(dir.join("dotfiles/conf.toml")).unwrap();
+        assert!(written.contains("allow_fp16 = false"));
+        // a link for the backup: the user's file is copied through it before the next write
+        symlink(
+            "../dotfiles/conf.toml.bak",
+            dir.join("lsfg-vk/conf.toml.bak-deckyls"),
+        )
+        .unwrap();
+        save(&path, &mut data).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(dir.join("dotfiles/conf.toml.bak")).unwrap(),
+            written
+        );
+    }
+
     #[test]
     fn reset_keeps_every_earlier_copy() {
         let dir = TempDir::new();

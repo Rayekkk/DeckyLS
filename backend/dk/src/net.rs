@@ -578,6 +578,56 @@ fn network(e: &dyn std::fmt::Display) -> NetError {
     NetError::new(format!("could not connect ({reason})"))
 }
 
+/// getaddrinfo's errors as glibc (SteamOS, Python's `socket.gaierror`) names them: (musl's text, code, glibc's text).
+const GAI: [(&str, i32, &str); 11] = [
+    ("Invalid flags", -1, "Bad value for ai_flags"),
+    ("Name does not resolve", -2, "Name or service not known"),
+    ("Try again", -3, "Temporary failure in name resolution"),
+    (
+        "Non-recoverable error",
+        -4,
+        "Non-recoverable failure in name resolution",
+    ),
+    (
+        "No address associated with hostname",
+        -5,
+        "No address associated with hostname",
+    ),
+    (
+        "Unrecognized address family or invalid length",
+        -6,
+        "ai_family not supported",
+    ),
+    ("Unrecognized socket type", -7, "ai_socktype not supported"),
+    (
+        "Unrecognized service",
+        -8,
+        "Servname not supported for ai_socktype",
+    ),
+    ("Out of memory", -10, "Memory allocation failure"),
+    ("System error", -11, "System error"),
+    ("Overflow", -12, "Argument buffer overflow"),
+];
+
+/// Python's `str()` of a connection's OS error: `[Errno N] <glibc's text>`, a failed name lookup as
+/// `socket.gaierror` shows it (`[Errno -2] Name or service not known`), anything else (TLS) as it is.
+fn reason(e: &std::io::Error) -> String {
+    #[cfg(unix)]
+    if let Some(n) = e.raw_os_error() {
+        return Error::os(Some(n), "").message().to_owned();
+    }
+    let text = e.to_string();
+    if let Some(gai) = text.strip_prefix("failed to lookup address information: ") {
+        let found = GAI
+            .iter()
+            .find(|(musl, _, glibc)| gai == *musl || gai == *glibc);
+        if let Some((_, code, glibc)) = found {
+            return format!("[Errno {code}] {glibc}");
+        }
+    }
+    text
+}
+
 /// Whether an I/O error of the TLS handshake is a certificate that failed verification.
 fn certificate(e: &std::io::Error) -> bool {
     use tokio_rustls::rustls::Error as Tls;
@@ -604,7 +654,10 @@ async fn send_once(
         Err(_) => return Err(network(&"timed out")),
         Ok(Err(e)) => {
             let tls = certificate(&e);
-            return Err(NetError { tls, ..network(&e) });
+            return Err(NetError {
+                tls,
+                ..network(&reason(&e))
+            });
         }
         Ok(Ok(stream)) => stream,
     };
