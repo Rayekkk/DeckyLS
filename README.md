@@ -11,7 +11,7 @@
 
 **Lossless Scaling frame generation on SteamOS, for the game you are playing.** Open the Quick Access Menu, pick 2× and play. DeckyLS installs the official, unmodified lsfg-vk 2.0 and leaves your games' launch options alone.
 
-[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Quick start](#quick-start) · [Common problems](#common-problems) · **[Full guide](docs/GUIDE.md)**
+[Features](#features) · [Requirements](#requirements) · [Compatibility](#compatibility) · [Installation](#installation) · [Quick start](#quick-start) · [Common problems](#common-problems) · [Documentation](#documentation)
 
 </div>
 
@@ -24,13 +24,23 @@
 
 ## Features
 
-- **[2× to 8× per game](docs/GUIDE.md#the-running-game):** multiplier, flow scale and performance mode for the game you are playing.
-- **Live changes:** every change reaches the running game within a second.
-- **[All your games](docs/GUIDE.md#games):** every installed game in one list, with a switch to prepare it before you start it.
-- **[Status](docs/GUIDE.md#the-running-game):** shows whether frame generation really runs in the game, and what to do when it does not.
-- **No launch options:** other tools that use them keep working.
-- **[Compatibility options](docs/GUIDE.md#troubleshooting):** V-Sync, buffer count and half precision, for games that need them.
-- **[Clean removal](docs/GUIDE.md#uninstalling):** deletes exactly the files DeckyLS installed. Your own lsfg-vk profiles are kept.
+| Feature | What you can do |
+|---|---|
+| **[lsfg-vk setup](docs/GUIDE.md#using-deckyls)** | Install the official, unmodified lsfg-vk 2.0.0 from its author's site with one button, checked against a pinned hash |
+| **[2× to 8× per game](docs/GUIDE.md#the-running-game)** | Set the multiplier, flow scale and performance mode for the game you are playing. Every change reaches the running game within a second |
+| **[All your games](docs/GUIDE.md#games)** | See every installed game, Steam and non-Steam, in one list, and turn one **On** before you start it |
+| **[Status](docs/GUIDE.md#the-running-game)** | See whether frame generation really runs in the game, and what to do when it does not |
+| **[No launch options](docs/GUIDE.md#how-it-works)** | Keep your games' launch options as they are, so other tools that use them keep working |
+| **[Compatibility options](docs/GUIDE.md#troubleshooting)** | Turn on **Force V-Sync**, **Keep the game's buffer count** or **Half precision (FP16)** for games that need them |
+| **[Conflict warning](docs/GUIDE.md#troubleshooting)** | See which other installed plugins also manage lsfg-vk |
+| **[Clean removal](docs/GUIDE.md#uninstalling)** | **Remove lsfg-vk** deletes exactly the files DeckyLS installed. Your own lsfg-vk profiles are kept |
+| **[Updates](docs/GUIDE.md#updates)** | Get new versions through **About → Check for updates**, and newer lsfg-vk with **Update lsfg-vk to …** |
+
+Everything is in one panel in the Quick Access Menu, and the settings live in lsfg-vk's own config file.
+
+**Safety:** nothing is installed when the lsfg-vk download does not match its pinned SHA-256, and no file lands outside
+`~/.local`. Profiles from other tools are written back unchanged, and your config file is copied to
+`conf.toml.bak-deckyls` before the first change. Uninstalling DeckyLS does not remove lsfg-vk: press **Remove lsfg-vk** first.
 
 ## Requirements
 
@@ -43,6 +53,24 @@
 | **Games** | Games that use Vulkan, which includes Proton games. OpenGL games and Flatpak apps do not work |
 
 Not checked yet: non-Steam games, native Linux games that use Vulkan, and Linux systems other than SteamOS.
+
+## Compatibility
+
+| Game type | SteamOS | Other x86_64 Linux |
+|---|:---:|:---:|
+| Proton games (Vulkan, DXVK, VKD3D-Proton) | ✅ ¹ | ⚠️ |
+| Native Linux games that use Vulkan | ⚠️ | ⚠️ |
+| Non-Steam games | ⚠️ ² | ⚠️ |
+| OpenGL games | ❌ ³ | ❌ ³ |
+| Flatpak apps (for example emulators from Flathub) | ❌ | ❌ |
+
+✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
+
+¹ Tested on the Legion Go 2 and AYANEO 3 with SteamOS 3.9.5, and on the Legion Go S.
+² Listed in **Games** with their executable name, but not tested yet.
+³ lsfg-vk itself does not support OpenGL.
+
+Every condition, model and check: [Requirements in detail in the guide](docs/GUIDE.md#requirements-in-detail).
 
 ## Installation
 
@@ -91,6 +119,15 @@ Frame generation needs a steady base frame rate, so cap the game a little below 
 | Ghosting or wobbly edges | Raise **Flow scale** or turn off **Performance mode** |
 
 More answers are in the [full guide](docs/GUIDE.md#troubleshooting). Still stuck? [Open an issue](https://github.com/Rayekkk/DeckyLS/issues) with the game, your device, SteamOS version and plugin version.
+
+## Documentation
+
+- [Guide](docs/GUIDE.md): every option for [the running game](docs/GUIDE.md#the-running-game), the [games list](docs/GUIDE.md#games) and [About](docs/GUIDE.md#about)
+- [Requirements in detail](docs/GUIDE.md#requirements-in-detail): game types, the Lossless Scaling branch and network use
+- [Troubleshooting](docs/GUIDE.md#troubleshooting) and [what was tested](docs/GUIDE.md#what-was-tested)
+- [How it works](docs/GUIDE.md#how-it-works): lsfg-vk's profiles, how the games list and the status are read, and how lsfg-vk is installed
+- [Updates](docs/GUIDE.md#updates), [uninstalling](docs/GUIDE.md#uninstalling), [changelog](CHANGELOG.md)
+- [Building from source](docs/GUIDE.md#development)
 
 ## AI disclosure
 
