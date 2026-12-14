@@ -17,7 +17,7 @@ license = "BSD-3-Clause"
 publish = false
 
 [dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", rev = "9634bacfd5f07bac4667a64ee5b6218806802aec", version = "=0.1.0" }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.1.0", version = "=0.1.0" }
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 serde_json = { version = "1", features = ["preserve_order"] }

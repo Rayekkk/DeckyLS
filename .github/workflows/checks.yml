@@ -15,4 +15,4 @@ concurrency:
 
 jobs:
   checks:
-    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@9634bacfd5f07bac4667a64ee5b6218806802aec
+    uses: Rayekkk/DeckyKit-RS/.github/workflows/plugin-checks.yml@v0.1.0
