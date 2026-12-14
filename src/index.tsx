@@ -7,12 +7,12 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useCallback, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "./about";
-import { Result } from "./result";
+import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
+import { Result } from "@rayek/deckykit/frontend/result";
 import {
   ActionButton, colors, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, staleNote, statusPlaceholder,
-} from "./ui";
-import { createWriteQueue } from "./writeQueue";
+} from "@rayek/deckykit/frontend/ui";
+import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
 
 // lsfg-vk profile keys, exactly as the backend accepts them.
 interface Settings {

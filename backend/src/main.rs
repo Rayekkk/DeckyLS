@@ -19,10 +19,10 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Instant, SystemTime};
 
+use dk::plugin::{Plugin, error, info, warn};
 use dk::rpc::{Boundary, Methods, Ready, fail, ok};
 use dk::update::{Config, Updates};
 use dk::{Error, json};
-use drl_plugin::{Plugin, error, info, warn};
 use serde_json::{Map, Value};
 
 const MAX_MULTIPLIER: i64 = 8; // lsfg-vk has no limit; past 8x a handheld's base frame rate is too low to be worth it
@@ -728,9 +728,9 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
 
 fn main() {
     let lsfg = Lsfg::new(
-        drl_plugin::user_home().unwrap_or_default(),
-        drl_plugin::plugin_dir().unwrap_or_default(),
-        &drl_plugin::settings_dir().unwrap_or_default(),
+        dk::plugin::user_home().unwrap_or_default(),
+        dk::plugin::plugin_dir().unwrap_or_default(),
+        &dk::plugin::settings_dir().unwrap_or_default(),
         PathBuf::from("/proc"),
     );
     plugin(Rc::new(lsfg), Ready::new()).run()

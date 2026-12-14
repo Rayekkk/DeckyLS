@@ -2,7 +2,7 @@
 
 Each case gives the Python backend of 1.1.0 and the Rust backend the same calls in the same sandbox and compares
 their answers, the files they write (bytes and modes) and the programs they run. Run in WSL or Linux, Python 3.14,
-with DeckyReloaded's `tests/compat/diff.py`:
+with DeckyKit-RS's `tools/compare/diff.py`:
 
 ```sh
 git archive 1.1.0 | tar -x -C /tmp/deckyls-1.1.0   # the version in plugin.json set to the Rust build's (2.0.0)

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// The panel's real TSX with controlled hooks, RPC calls and timers (DeckyKit's frontend_harness.cjs).
+// The panel's real TSX with controlled hooks, RPC calls and timers (DeckyKit-RS's frontend_harness.cjs).
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { harness, all, find, findText, settle } = require('./frontend_harness.cjs');

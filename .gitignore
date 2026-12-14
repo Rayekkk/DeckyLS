@@ -29,5 +29,5 @@ tests/_settings/
 .DS_Store
 Thumbs.db
 
-# Release zips and their .sha256 (scripts/package.mjs)
+# Release zips and their .sha256 (DeckyKit-RS build/package.mjs)
 artifacts/
