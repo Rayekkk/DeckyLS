@@ -5,6 +5,9 @@ The plugin code (main.py, lsfg_*.py, dk_*.py, src/, scripts/, tools/) is license
 
 third_party/decky-api contains the licence and source of @decky/api, which is compiled into dist/index.js.
 
+The backend programs (bin/backend-*) are built from backend/ and statically link Rust crates, the Rust standard
+library and musl; their licences are in third_party/rust/THIRD-PARTY-LICENSES.txt.
+
 This package does NOT contain lsfg-vk or Lossless Scaling.
 
 lsfg-vk is made by PancakeTAS (https://lsfg-vk.dev) and licensed under CC BY-NC-ND 4.0. When asked to, DeckyLS

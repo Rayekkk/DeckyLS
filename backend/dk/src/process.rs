@@ -9,12 +9,18 @@
 //! - [`run`]: always a timeout (the child is killed, then `TimeoutExpired` with Python's text), stdin from
 //!   /dev/null unless input is given, never a shell (an argv list), `LC_ALL=C.UTF-8` by default, a non-zero exit
 //!   returned (or `CalledProcessError` with `check`), a missing program a `FileNotFoundError`.
-//! - Children start only from the thread of the plugin's event loop: drl-plugin runs everything on one thread that
-//!   lives as long as the process, so a parent-death signal (set per *thread* by `PR_SET_PDEATHSIG`) holds for
-//!   every child. Never call [`run`] from `spawn_blocking` or another thread of your own.
+//! - Children start only from the thread of the plugin's event loop (drl-plugin runs everything on one thread;
+//!   [`run`] feeds input with `spawn_local`). Never call [`run`] from `spawn_blocking` or another thread of your own.
+//! - A child lives no longer than its [`run`] call: on the timeout, or when the call's future is dropped (the plugin
+//!   stops), it is killed (`kill_on_drop`) and reaped. No parent-death signal is set, so a child of a backend that
+//!   is killed outright (SIGKILL) runs on until it ends by itself; the timeout bounds that.
+//!
+//! - Emulated backend (an x86-64 backend under FEX on an ARM handheld, e.g. Decky on an Odin 3): [`emulated`] tells,
+//!   and [`host_path`] turns a system program's path into the host's own native one (`/proc/self/root/...`), past the
+//!   emulator's view of `/`.
 //!
 //! Deliberately not here yet (each comes with the first plugin that needs it): `run_helper`, `spawn` and
-//! `session_env`, emulation under FEX (`host_path`).
+//! `session_env`.
 
 use std::collections::BTreeMap;
 use std::ffi::{OsStr, OsString};
@@ -36,6 +42,56 @@ const BLOCKED: [&str; 8] = [
     "PYTHONHOME",
     "PYTHONPATH",
 ];
+
+/// The host's own `/`, past an emulator's (FEX's) view of it.
+pub const HOST_ROOT: &str = "/proc/self/root";
+
+/// The ELF machine of the processor this program was built for (`e_machine`).
+const OWN_MACHINE: u16 = if cfg!(target_arch = "aarch64") {
+    183
+} else {
+    62
+};
+
+/// The ELF machine (`e_machine`, bytes 18-19, little-endian) of a program, or `None` when it is not an ELF program.
+fn elf_machine(path: &std::path::Path) -> Option<u16> {
+    use std::io::Read;
+    let mut header = [0; 20];
+    std::fs::File::open(path)
+        .ok()?
+        .read_exact(&mut header)
+        .ok()?;
+    (header[..4] == *b"\x7fELF").then(|| u16::from_le_bytes([header[18], header[19]]))
+}
+
+/// Whether a host whose python3 is at `host_python` runs this program under an emulator; unreadable means no.
+fn emulated_on(host_python: &std::path::Path) -> bool {
+    elf_machine(host_python).is_some_and(|host| host != OWN_MACHINE)
+}
+
+/// True when this program runs under an emulator for another processor than the host's (`dk_process.emulated`:
+/// the host's `/usr/bin/python3` is for another one). Read once.
+pub fn emulated() -> bool {
+    static EMULATED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *EMULATED.get_or_init(|| {
+        emulated_on(std::path::Path::new(&format!(
+            "{HOST_ROOT}/usr/bin/python3"
+        )))
+    })
+}
+
+/// The host's own copy of an absolute system program: under emulation the emulator's `/` holds copies for the
+/// emulated processor (slow, or missing), so the native one is reached through [`HOST_ROOT`].
+pub fn host_path(path: &str) -> String {
+    host_path_if(emulated(), path)
+}
+
+fn host_path_if(emulated: bool, path: &str) -> String {
+    match emulated && path.starts_with('/') {
+        true => format!("{HOST_ROOT}{path}"),
+        false => path.to_owned(),
+    }
+}
 
 /// An environment for a child.
 pub type Env = BTreeMap<OsString, OsString>;
@@ -229,6 +285,41 @@ mod tests {
         }
         assert!(env.contains_key(OsStr::new("PATH")));
         assert_eq!(env[OsStr::new("EXTRA")], "1");
+    }
+
+    #[test]
+    fn an_emulated_backend_runs_the_hosts_native_programs() {
+        assert_eq!(
+            host_path_if(true, "/usr/bin/xprop"),
+            "/proc/self/root/usr/bin/xprop"
+        );
+        assert_eq!(
+            host_path_if(true, "xprop"),
+            "xprop",
+            "only absolute paths are mapped"
+        );
+        assert_eq!(host_path_if(false, "/usr/bin/xprop"), "/usr/bin/xprop");
+        let dir = crate::TempDir::new();
+        let elf = |machine: u16| {
+            let mut header = b"\x7fELF".to_vec();
+            header.resize(18, 0);
+            header.extend(machine.to_le_bytes());
+            header
+        };
+        let other = if OWN_MACHINE == 62 { 183 } else { 62 };
+        std::fs::write(dir.join("other"), elf(other)).unwrap();
+        std::fs::write(dir.join("same"), elf(OWN_MACHINE)).unwrap();
+        std::fs::write(dir.join("short"), b"\x7fELF").unwrap();
+        std::fs::write(dir.join("text"), b"#!/bin/sh\nexit 0\n").unwrap();
+        assert!(emulated_on(&dir.join("other")));
+        assert!(!emulated_on(&dir.join("same")));
+        for unreadable in ["short", "text", "missing"] {
+            assert!(!emulated_on(&dir.join(unreadable)), "{unreadable}");
+        }
+        #[cfg(target_os = "linux")]
+        if std::path::Path::new("/usr/bin/python3").exists() {
+            assert!(!emulated(), "the test machine itself is not emulated");
+        }
     }
 
     #[test]
