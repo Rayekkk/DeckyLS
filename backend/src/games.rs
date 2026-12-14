@@ -142,8 +142,12 @@ fn set(out: &mut Vec<(String, Kv)>, key: String, value: Kv) {
     }
 }
 
-/// Steam's binary KeyValues from `i`: (map, next offset); `None` on anything it does not know.
-fn binary_vdf(data: &[u8], mut i: usize) -> Option<(Vec<(String, Kv)>, usize)> {
+/// Steam's binary KeyValues from `i`: (map, next offset); `None` on anything it does not know or nested deeper
+/// than any Steam file (1.1.0 raised RecursionError there and the whole panel failed; here the file counts as damaged).
+fn binary_vdf(data: &[u8], mut i: usize, depth: usize) -> Option<(Vec<(String, Kv)>, usize)> {
+    if depth > 64 {
+        return None;
+    }
     let mut out = vec![];
     let text = |data: &[u8], i: usize| -> Option<(String, usize)> {
         let end = i + data.get(i..)?.iter().position(|b| *b == 0)?;
@@ -160,7 +164,7 @@ fn binary_vdf(data: &[u8], mut i: usize) -> Option<(Vec<(String, Kv)>, usize)> {
         i = next;
         let value = match kind {
             0x00 => {
-                let (map, next) = binary_vdf(data, i)?;
+                let (map, next) = binary_vdf(data, i, depth + 1)?;
                 i = next;
                 Kv::Map(map)
             }
@@ -204,7 +208,7 @@ fn shortcut_files(home: &Path) -> Vec<PathBuf> {
 pub fn shortcut_games(home: &Path) -> Vec<Game> {
     let mut games = vec![];
     for path in shortcut_files(home) {
-        let Some((root, _)) = std::fs::read(&path).ok().and_then(|d| binary_vdf(&d, 0)) else {
+        let Some((root, _)) = std::fs::read(&path).ok().and_then(|d| binary_vdf(&d, 0, 0)) else {
             continue; // unreadable or damaged: that user's shortcuts are left out, the other games still show
         };
         let shortcuts = root
@@ -349,6 +353,22 @@ mod tests {
                 exe: String::new()
             }]
         );
+    }
+
+    #[test]
+    fn a_zero_filled_shortcuts_file_is_damaged_not_fatal() {
+        let home = TempDir::new();
+        let config = home.0.join(".local/share/Steam/userdata/42/config");
+        std::fs::create_dir_all(&config).unwrap();
+        // two zero bytes are one more nested map: a power cut's zero-filled file nests far past any real one
+        std::fs::write(config.join("shortcuts.vdf"), vec![0u8; 1 << 20]).unwrap();
+        let games = std::thread::Builder::new()
+            .stack_size(1 << 20) // under the blocking pool's 2 MiB: the depth cap holds, not a big stack
+            .spawn(move || shortcut_games(&home.0))
+            .unwrap()
+            .join()
+            .unwrap();
+        assert_eq!(games, vec![]);
     }
 
     #[test]

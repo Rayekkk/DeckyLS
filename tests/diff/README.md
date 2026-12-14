@@ -17,3 +17,7 @@ python3.14 diff.py tests/diff/main.json --python /tmp/deckyls-1.1.0 --rust bin/b
 
 `checked_at` (the time of the update check) and the name of a `.corrupt-*` copy are left out. The running game and
 the journal (`/proc`, `journalctl`) are covered by the Rust tests and on the device.
+
+One difference on purpose: a `shortcuts.vdf` nested deeper than 64 maps (a zero-filled file after a power cut nests
+thousands deep) counts as damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised
+RecursionError there and every panel call failed until the file was fixed.

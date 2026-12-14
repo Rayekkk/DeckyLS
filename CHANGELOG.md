@@ -11,6 +11,11 @@ All notable changes to DeckyLS, newest first.
 - **Plugin:** when lsfg-vk's config file cannot be read, the reason in the panel is worded differently.
 - **Plugin:** offered for x86_64 devices only, the only ones lsfg-vk runs on.
 
+### 🐛 Fixed
+
+- **Plugin:** a damaged Steam shortcuts file (for example one left full of zeros by a power cut) no longer stops the
+  panel from loading; only the shortcuts in that file are left out.
+
 ## [1.1.0] - 2026-12-08
 
 ### ✨ Added
