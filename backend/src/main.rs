@@ -352,9 +352,15 @@ impl Lsfg {
             .and_then(|d| d.get("global")?.get("allow_fp16"))
             .is_none_or(py::truthy);
         state["allow_fp16"] = json!(fp16);
-        state["games"] = json!(library(&self.games.get(&self.home), data.as_ref()));
+        state["games"] = json!(library(&self.games.get(&self.home).await, data.as_ref()));
         if let Some((key, number)) = running_game(appid) {
-            let running = status::find_game(&key, &self.proc);
+            let (k, proc) = (key.clone(), self.proc.clone());
+            // a walk of /proc, off the event loop as in 1.1.0 (asyncio.to_thread)
+            let running =
+                match tokio::task::spawn_blocking(move || status::find_game(&k, &proc)).await {
+                    Ok(running) => running,
+                    Err(e) => std::panic::resume_unwind(e.into_panic()),
+                };
             let ids = ids_of(
                 &key,
                 number,

@@ -4,9 +4,8 @@
 //! Installed games, read from Steam's files without starting anything: app manifests in every library, and
 //! the non-Steam shortcuts with the executable they start (lsfg-vk can match those by it).
 
-use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::SystemTime;
 
 use regex::Regex;
@@ -285,23 +284,38 @@ fn stamp(home: &Path) -> Stamp {
 
 /// The games of one home, read again only when the stamp changes, as the panel asks every 5 s.
 #[derive(Default)]
-pub struct Installed(RefCell<Option<(PathBuf, Stamp, Vec<Game>)>>);
+pub struct Installed(Arc<Mutex<Cache>>);
+
+/// The home the games were read for, its stamp then, and the games.
+type Cache = Option<(PathBuf, Stamp, Vec<Game>)>;
 
 impl Installed {
-    /// Every installed game.
-    pub fn get(&self, home: &Path) -> Vec<Game> {
-        let now = stamp(home);
-        if let Some((known, when, games)) = &*self.0.borrow()
-            && known == home
-            && *when == now
-        {
-            return games.clone();
+    /// Every installed game, read off the event loop as 1.1.0 did (`asyncio.to_thread`): a sleeping SD card would
+    /// hold every other call.
+    pub async fn get(&self, home: &Path) -> Vec<Game> {
+        let (cache, home) = (Arc::clone(&self.0), home.to_owned());
+        match tokio::task::spawn_blocking(move || read(&cache, &home)).await {
+            Ok(games) => games,
+            Err(e) => std::panic::resume_unwind(e.into_panic()), // the call fails as 1.1.0's exception did
         }
-        let mut games = steam_games(home);
-        games.extend(shortcut_games(home));
-        *self.0.borrow_mut() = Some((home.to_owned(), now, games.clone()));
-        games
     }
+}
+
+fn read(cache: &Mutex<Cache>, home: &Path) -> Vec<Game> {
+    let now = stamp(home);
+    let mut cache = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some((known, when, games)) = &*cache
+        && known == home
+        && *when == now
+    {
+        return games.clone();
+    }
+    let mut games = steam_games(home);
+    games.extend(shortcut_games(home));
+    *cache = Some((home.to_owned(), now, games.clone()));
+    games
 }
 
 #[cfg(test)]
@@ -411,6 +425,6 @@ mod tests {
         std::fs::write(config.join("shortcuts.vdf"), [0x00, b'a', 0, 0x09, b'k', 0]).unwrap();
         assert!(shortcut_games(&home.0).is_empty());
         let installed = Installed::default();
-        assert!(installed.get(&home.0).is_empty());
+        assert!(read(&installed.0, &home.0).is_empty());
     }
 }
