@@ -1,7 +1,9 @@
 DeckyLS
 Copyright (c) 2026 Rayek
 
-The plugin code (main.py, lsfg_*.py, dk_*.py, src/, scripts/, tools/) is licensed under the BSD 3-Clause License, see LICENSE.
+The plugin code (lsfg_*.py, dk_*.py, backend/ except backend/drl-plugin, src/, scripts/, tools/) is licensed under the
+BSD 3-Clause License, see LICENSE. main.py and backend/drl-plugin are the drl-plugin crate of DeckyReloaded (Copyright (c) 2026 DeckyReloaded
+contributors), licensed under MIT OR Apache-2.0; its licence texts are in third_party/rust/THIRD-PARTY-LICENSES.txt.
 
 third_party/decky-api contains the licence and source of @decky/api, which is compiled into dist/index.js.
 
