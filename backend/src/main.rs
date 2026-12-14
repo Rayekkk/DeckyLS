@@ -728,9 +728,9 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
 
 fn main() {
     let lsfg = Lsfg::new(
-        drl_plugin::user_home(),
-        drl_plugin::plugin_dir(),
-        &drl_plugin::settings_dir(),
+        drl_plugin::user_home().unwrap_or_default(),
+        drl_plugin::plugin_dir().unwrap_or_default(),
+        &drl_plugin::settings_dir().unwrap_or_default(),
         PathBuf::from("/proc"),
     );
     plugin(Rc::new(lsfg), Ready::new()).run()
