@@ -2,11 +2,11 @@
 
 Each case gives the Python backend of 1.1.0 and the Rust backend the same calls in the same sandbox and compares
 their answers, the files they write (bytes and modes) and the programs they run. Run in WSL or Linux, Python 3.14,
-with DeckyKit-RS's `tools/compare/diff.py`:
+with `tools/compare/diff.py` of a DeckyKit-RS checkout next to this repository:
 
 ```sh
 git archive 1.1.0 | tar -x -C /tmp/deckyls-1.1.0   # the version in plugin.json set to the Rust build's (2.0.0)
-python3.14 diff.py tests/diff/main.json --python /tmp/deckyls-1.1.0 --rust bin/backend-x86_64
+python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /tmp/deckyls-1.1.0 --rust bin/backend-x86_64
 ```
 
 - `main`: every method, default and extra arguments, wrong types, a user's conf.toml with other keys, parallel reads.
@@ -18,6 +18,11 @@ python3.14 diff.py tests/diff/main.json --python /tmp/deckyls-1.1.0 --rust bin/b
 `checked_at` (the time of the update check) and the name of a `.corrupt-*` copy are left out. The running game and
 the journal (`/proc`, `journalctl`) are covered by the Rust tests and on the device.
 
-One difference on purpose: a `shortcuts.vdf` nested deeper than 64 maps (a zero-filled file after a power cut nests
-thousands deep) counts as damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised
-RecursionError there and every panel call failed until the file was fixed.
+Differences on purpose:
+
+- A `shortcuts.vdf` nested deeper than 32 maps (a zero-filled file after a power cut nests thousands deep) counts as
+  damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised RecursionError there and
+  every panel call failed until the file was fixed.
+- An app manifest without `installdir`, which Steam always writes, is not a game.
+- A health check of lsfg-vk that could not run or timed out is repeated after a minute; 1.1.0 kept it until a restart.
+- The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.

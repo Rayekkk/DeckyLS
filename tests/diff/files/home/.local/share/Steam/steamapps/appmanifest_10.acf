@@ -1,5 +1,6 @@
 "AppState"
 {
 	"appid"		"10"
+	"installdir"		"app10"
 	"name"		"Game Ten"
 }

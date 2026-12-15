@@ -20,8 +20,6 @@ const LS_DLL: &str = "lsfg-vk.dll";
 /// /proc/<pid>/stat counts in USER_HZ, which Linux fixes at 100 for user space.
 const CLK_TCK: f64 = 100.0;
 
-static LIBRARY_PATH: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"(?m)^\s*"path"\s+"(.*)"\s*$"#).expect("a valid pattern"));
 static USING: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\(lsfg-vk\) \[INFO\]: Using profile with name '(.*)' \(identified via (.*)\)")
         .expect("a valid pattern")
@@ -30,30 +28,10 @@ static USING: LazyLock<Regex> = LazyLock::new(|| {
 static RIVALS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)lsfg|mako").expect("a valid pattern"));
 
-/// Steam's root and every library folder libraryfolders.vdf names, without repeats.
-pub fn steam_libraries(home: &Path) -> Vec<PathBuf> {
-    let root = home.join(".local").join("share").join("Steam");
-    let mut paths = vec![root.clone()];
-    if let Ok(data) = std::fs::read(root.join("steamapps").join("libraryfolders.vdf")) {
-        let text = py::text_mode(&data);
-        for found in LIBRARY_PATH.captures_iter(&text) {
-            paths.push(PathBuf::from(found[1].replace("\\\\", "\\")));
-        }
-    }
-    let mut unique: Vec<PathBuf> = vec![];
-    for path in paths {
-        // as text, as Python compared them: "/a/" and "/a" are two
-        if !unique.iter().any(|u| u.as_os_str() == path.as_os_str()) {
-            unique.push(path);
-        }
-    }
-    unique
-}
-
 /// `{"installed": bool, "dll": path or ""}`: installed without the DLL means the wrong Steam branch.
 pub fn lossless_scaling(home: &Path) -> Value {
     let mut installed = false;
-    for library in steam_libraries(home) {
+    for library in dk::steam::libraries(&dk::steam::root(home)) {
         let folder = library.join("steamapps").join("common").join(LS_DIR);
         if folder.is_dir() {
             installed = true;
@@ -156,8 +134,18 @@ fn started(pid: &Path, proc: &Path) -> f64 {
     }
 }
 
-/// lsfg-vk's log lines since an epoch time; it logs through the Steam client into the user journal.
-pub async fn journal_since(since: f64) -> Vec<String> {
+/// From when to read the journal for a game that started at `started`: all of it the first time, then only what came
+/// after the last read (`until`), with some overlap for lines still on their way. A clock set back starts over.
+pub fn read_from(started: f64, until: Option<f64>, now: f64) -> f64 {
+    match until {
+        Some(until) if until <= now => started.max(until - 5.0),
+        _ => started,
+    }
+}
+
+/// lsfg-vk's log lines since an epoch time, or `None` when the journal could not be read; it logs through the Steam
+/// client into the user journal.
+pub async fn journal_since(since: f64) -> Option<Vec<String>> {
     let argv = [
         "journalctl".to_owned(),
         "--user".into(),
@@ -167,14 +155,17 @@ pub async fn journal_since(since: f64) -> Vec<String> {
         format!("--since=@{}", since.trunc() as i64),
         "SYSLOG_IDENTIFIER=steam".into(),
     ];
-    match dk::process::run(&argv, Duration::from_secs(10), Default::default()).await {
-        Ok(output) => py::splitlines(&output.stdout_text())
+    let output = dk::process::run(&argv, Duration::from_secs(10), Default::default())
+        .await
+        .ok()
+        .filter(|output| output.returncode == 0)?;
+    Some(
+        py::splitlines(&output.stdout_text())
             .into_iter()
             .filter(|l| l.contains("(lsfg-vk)"))
             .map(str::to_owned)
             .collect(),
-        Err(_) => vec![],
-    }
+    )
 }
 
 /// (profile name, how it was identified) from the latest "Using profile" line.
@@ -252,39 +243,13 @@ mod tests {
     use crate::tests::TempDir;
 
     #[test]
-    fn libraries_come_from_libraryfolders_vdf() {
-        let home = TempDir::new();
-        let apps = home.0.join(".local/share/Steam/steamapps");
-        std::fs::create_dir_all(&apps).unwrap();
-        std::fs::write(
-            apps.join("libraryfolders.vdf"),
-            "\"libraryfolders\"\r\n{\r\n\t\"0\"\r\n\t{\r\n\t\t\"path\"\t\t\"/run/media/sd\"\r\n\t}\r\n\t\"1\"\t{\n\
-             \t\t\"path\"\t\t\"D:\\\\Games\"\n\t}\n\t\t\"path\"\t\t\"/run/media/sd\"\n}\n",
-        )
-        .unwrap();
-        let root = home.0.join(".local/share/Steam");
-        assert_eq!(
-            steam_libraries(&home.0),
-            vec![
-                root,
-                PathBuf::from("/run/media/sd"),
-                PathBuf::from("D:\\Games")
-            ]
-        );
-    }
-
-    #[test]
     fn lossless_scaling_without_its_dll_is_the_wrong_branch() {
         let home = TempDir::new();
         assert_eq!(
             lossless_scaling(&home.0),
             json!({"installed": false, "dll": ""})
         );
-        let folder = home
-            .0
-            .join(".local")
-            .join("share")
-            .join("Steam")
+        let folder = dk::steam::root(&home.0)
             .join("steamapps")
             .join("common")
             .join("Lossless Scaling");
@@ -347,6 +312,14 @@ mod tests {
         assert_eq!(find_game("20", &proc.0).unwrap().exe, "native");
         assert_eq!(find_game("30", &proc.0), None);
         assert_eq!(find_game("1", &proc.0), None);
+    }
+
+    #[test]
+    fn the_journal_is_read_on_from_the_last_read() {
+        assert_eq!(read_from(100.0, None, 900.0), 100.0);
+        assert_eq!(read_from(100.0, Some(800.0), 900.0), 795.0);
+        assert_eq!(read_from(100.0, Some(102.0), 900.0), 100.0);
+        assert_eq!(read_from(100.0, Some(950.0), 900.0), 100.0); // the clock went back
     }
 
     #[test]

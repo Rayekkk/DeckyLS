@@ -1,5 +1,6 @@
 "AppState"
 {
 	"appid"		"993090"
+	"installdir"		"app993090"
 	"name"		"Lossless Scaling"
 }

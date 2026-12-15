@@ -299,10 +299,11 @@ pub fn find_cli(home: &Path) -> String {
     which("lsfg-vk-cli").unwrap_or_default()
 }
 
-/// lsfg-vk's own verdict on the installation; null when lsfg-vk is not installed.
-pub async fn healthcheck(cli: &str) -> Value {
+/// lsfg-vk's own verdict on the installation (null when lsfg-vk is not installed), and whether it is one: a check
+/// that could not run or did not answer in time says nothing about the next.
+pub async fn healthcheck(cli: &str) -> (Value, bool) {
     if cli.is_empty() {
-        return Value::Null;
+        return (Value::Null, true);
     }
     let output = dk::process::run(
         &[cli, "healthcheck"],
@@ -314,14 +315,16 @@ pub async fn healthcheck(cli: &str) -> Value {
         Ok(output) => output,
         // its text has the program's full path, with the user's name in it
         Err(e) if e.name() == "TimeoutExpired" => {
-            return json!({"ok": false, "text": "lsfg-vk-cli did not answer within 20 s.", "version": ""});
+            let text = "lsfg-vk-cli did not answer within 20 s.";
+            return (json!({"ok": false, "text": text, "version": ""}), false);
         }
         Err(e) => {
             let reason = match e.errno() {
                 Some(_) => e.shown(),
                 None => e.name().to_owned(),
             };
-            return json!({"ok": false, "text": format!("lsfg-vk-cli could not run: {reason}"), "version": ""});
+            let text = format!("lsfg-vk-cli could not run: {reason}");
+            return (json!({"ok": false, "text": text, "version": ""}), false);
         }
     };
     let text = output.stdout_text() + &output.stderr_text();
@@ -332,7 +335,8 @@ pub async fn healthcheck(cli: &str) -> Value {
             version = py::strip(rest);
         }
     }
-    json!({"ok": output.returncode == 0 && text.contains(HEALTHY), "text": text, "version": version})
+    let ok = output.returncode == 0 && text.contains(HEALTHY);
+    (json!({"ok": ok, "text": text, "version": version}), true)
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
 "AppState"
 {
 	"appid"		"20"
+	"installdir"		"app20"
 	"name"		"Twenty \"Quoted\" Ç"
 	"UserConfig"
 	{

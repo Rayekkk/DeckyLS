@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::{Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 use dk::plugin::{Plugin, error, info, warn};
 use dk::rpc::{Boundary, Methods, Ready, fail, ok};
@@ -32,6 +32,8 @@ const SWITCHES: [&str; 3] = [
     "preserve_swapchain_image_count",
 ];
 const SHORTCUT_BIT: u64 = 0x8000_0000; // non-Steam shortcuts have the top bit of their app id set
+/// How long a health check that could not run is shown before lsfg-vk is asked again.
+const HEALTH_RETRY: Duration = Duration::from_secs(60);
 const INVALID: &str = "Invalid settings were rejected.";
 const REPOSITORY: &str = "Rayekkk/DeckyLS";
 /// Files every release keeps for the updaters of DeckyLS 1.x, which require them.
@@ -203,6 +205,16 @@ struct Joined {
     key: (String, u64),
     attached: Option<(String, String)>,
     checked: Instant,
+    /// The journal was read up to here (seconds since the epoch), if it could be read at all.
+    until: Option<f64>,
+}
+
+/// lsfg-vk's verdict on this program file (path, mtime).
+struct Health {
+    key: (String, SystemTime),
+    value: Value,
+    /// When a check failed to run, as opposed to one that found a problem.
+    failed: Option<Instant>,
 }
 
 /// The plugin's state between calls (`self` in Python).
@@ -220,24 +232,15 @@ struct Lsfg {
     error: RefCell<String>,
     manifest: RefCell<Option<install::Manifest>>,
     /// The panel asks for the state every 5 s; these change rarely, so they are worked out only when needed.
-    health: RefCell<Option<((String, SystemTime), Value)>>,
+    health: RefCell<Option<Health>>,
     joined: RefCell<Option<Joined>>,
     games: games::Installed,
     rivals: status::Rivals,
 }
 
-/// The plugin's version from its plugin.json; the version it was built as when that cannot be read.
-fn plugin_version(plugin_dir: &Path) -> String {
-    std::fs::read(plugin_dir.join("plugin.json"))
-        .ok()
-        .and_then(|d| serde_json::from_slice::<Value>(&d).ok())
-        .and_then(|v| v["version"].as_str().map(str::to_owned))
-        .unwrap_or_else(|| env!("CARGO_PKG_VERSION").to_owned())
-}
-
 impl Lsfg {
     fn new(home: PathBuf, plugin_dir: PathBuf, settings_dir: &Path, proc: PathBuf) -> Self {
-        let version = plugin_version(&plugin_dir);
+        let version = dk::plugin_version(&plugin_dir, env!("CARGO_PKG_VERSION"));
         let mut config = Config::new(REPOSITORY, "DeckyLS", "DeckyLS", &version, &home);
         config.package_name = Some("deckyls".into());
         config
@@ -263,12 +266,27 @@ impl Lsfg {
         }
     }
 
-    /// `_main`: the list of installed files.
+    /// The list of installed files, and no temp files of writes a kill cut short.
     fn start(&self) {
         let manifest = install::Manifest::open(self.manifest_path.clone());
         if !manifest.problem.is_empty() {
             *self.error.borrow_mut() = manifest.problem.clone();
             error!("{}", manifest.problem);
+        }
+        let config = dk::fs::realpath(&self.config_path); // a dotfiles link: the file is written where it points
+        let mut folders: Vec<PathBuf> = manifest
+            .files
+            .iter()
+            .map(PathBuf::from)
+            .chain([config, self.manifest_path.clone()])
+            .filter_map(|file| file.parent().map(Path::to_owned))
+            .collect();
+        folders.sort();
+        folders.dedup();
+        for folder in folders {
+            if let Err(e) = dk::fs::sweep_temp(&folder) {
+                warn!("could not look for leftover temp files: {e}");
+            }
         }
         *self.manifest.borrow_mut() = Some(manifest);
     }
@@ -286,18 +304,23 @@ impl Lsfg {
                 .ok()
                 .map(|t| (cli.clone(), t)),
         };
-        if let (Some(key), Some((known, value))) = (&key, &*self.health.borrow())
-            && key == known
+        if let (Some(key), Some(known)) = (&key, &*self.health.borrow())
+            && *key == known.key
+            && known.failed.is_none_or(|at| at.elapsed() < HEALTH_RETRY)
         {
-            return value.clone();
+            return known.value.clone();
         }
-        let value = install::healthcheck(&cli).await;
-        *self.health.borrow_mut() = key.map(|k| (k, value.clone()));
+        let (value, answered) = install::healthcheck(&cli).await;
+        *self.health.borrow_mut() = key.map(|key| Health {
+            key,
+            value: value.clone(),
+            failed: (!answered).then(Instant::now),
+        });
         value
     }
 
     /// The profile lsfg-vk joined the game with: read from the journal until it has joined (at most every
-    /// 10 s), then remembered for that game session instead of rereading a journal that grows all session.
+    /// 10 s, each time only its new lines), then remembered for that game session.
     async fn attached(&self, appid: &str, started: f64) -> Option<(String, String)> {
         let key = (appid.to_owned(), started.to_bits());
         let known = self
@@ -305,23 +328,29 @@ impl Lsfg {
             .borrow()
             .as_ref()
             .filter(|j| j.key == key)
-            .map(|j| (j.attached.clone(), j.checked));
-        if let Some((attached, checked)) = known
+            .map(|j| (j.attached.clone(), j.checked, j.until));
+        let until = known.as_ref().and_then(|(_, _, until)| *until);
+        if let Some((attached, checked, _)) = known
             && (attached.is_some() || checked.elapsed().as_secs_f64() < 10.0)
         {
             return attached;
         }
-        let lines = status::journal_since(started).await;
-        let attached = status::attached_profile(&lines);
+        let now = SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .map_or(0.0, |d| d.as_secs_f64());
+        let lines = status::journal_since(status::read_from(started, until, now)).await;
+        let until = if lines.is_some() { Some(now) } else { until };
+        let attached = status::attached_profile(&lines.unwrap_or_default());
         *self.joined.borrow_mut() = Some(Joined {
             key,
             attached: attached.clone(),
             checked: Instant::now(),
+            until,
         });
         attached
     }
 
-    async fn state(&self, appid: &Value, name: &Value) -> Value {
+    async fn state(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
         let health = self.healthcheck().await;
         let (managed, managed_version) =
             self.manifest(|m| (!m.files.is_empty(), m.version.clone()));
@@ -352,15 +381,11 @@ impl Lsfg {
             .and_then(|d| d.get("global")?.get("allow_fp16"))
             .is_none_or(py::truthy);
         state["allow_fp16"] = json!(fp16);
-        state["games"] = json!(library(&self.games.get(&self.home).await, data.as_ref()));
+        state["games"] = json!(library(&self.games.get(&self.home).await?, data.as_ref()));
         if let Some((key, number)) = running_game(appid) {
             let (k, proc) = (key.clone(), self.proc.clone());
-            // a walk of /proc, off the event loop as in 1.1.0 (asyncio.to_thread)
-            let running =
-                match tokio::task::spawn_blocking(move || status::find_game(&k, &proc)).await {
-                    Ok(running) => running,
-                    Err(e) => std::panic::resume_unwind(e.into_panic()),
-                };
+            // a walk of /proc, off the event loop
+            let running = dk::blocking(move || Ok(status::find_game(&k, &proc))).await?;
             let ids = ids_of(
                 &key,
                 number,
@@ -385,28 +410,28 @@ impl Lsfg {
             };
             state["game"] = json!({
                 "appid": appid,
-                "name": py::head(&py::str_of(name), 128),
+                "name": py::head(&py::str_of(name), 128).to_owned(),
                 "ids": ids,
                 "running": running.is_some(),
                 "settings": profile.map_or(Value::Null, view),
                 "attached": attached.map(|(profile, via)| json!({"profile": profile, "via": via})),
             });
         }
-        state
+        Ok(state)
     }
 
     /// The answer to a change: the new state, and the change's error when it failed.
-    async fn reply(&self, appid: &Value, name: &Value) -> Value {
-        let state = self.state(appid, name).await;
+    async fn reply(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+        let state = self.state(appid, name).await?;
         let error = self.error.borrow().clone();
-        match error.is_empty() {
+        Ok(match error.is_empty() {
             true => ok(Some(state)),
             false => fail(error, Some(state)),
-        }
+        })
     }
 
     /// A change refused before it started: the reason stays in the panel (the boundary logs the refusal).
-    async fn refuse(&self, why: &str, appid: &Value, name: &Value) -> Value {
+    async fn refuse(&self, why: &str, appid: &Value, name: &Value) -> Result<Value, Error> {
         *self.error.borrow_mut() = why.to_owned();
         self.reply(appid, name).await
     }
@@ -418,7 +443,7 @@ impl Lsfg {
         what: String,
         appid: &Value,
         name: &Value,
-    ) -> Value {
+    ) -> Result<Value, Error> {
         {
             let _lock = self.lock.lock().await;
             let saved = config::load(&self.config_path).and_then(|mut data| {
@@ -442,7 +467,7 @@ impl Lsfg {
         self.reply(appid, name).await
     }
 
-    async fn reset_config(&self, appid: &Value, name: &Value) -> Value {
+    async fn reset_config(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
         {
             let _lock = self.lock.lock().await;
             match config::reset(&self.config_path) {
@@ -470,7 +495,7 @@ impl Lsfg {
         if !cli.is_empty() && self.manifest(|m| m.files.is_empty()) {
             let why =
                 "lsfg-vk is already installed by something else; DeckyLS uses that installation.";
-            return Ok(self.refuse(why, appid, name).await);
+            return self.refuse(why, appid, name).await;
         }
         *self.busy.borrow_mut() = "Downloading lsfg-vk…".into();
         self.error.borrow_mut().clear();
@@ -489,23 +514,27 @@ impl Lsfg {
             Err(e) => return Err(e),
         }
         drop(_lock);
-        Ok(self.reply(appid, name).await)
+        self.reply(appid, name).await
     }
 
     async fn install_steps(&self) -> Result<(), Error> {
         let archive = install::download().await?;
         *self.busy.borrow_mut() = "Installing lsfg-vk…".into();
-        let files = install::plan(&archive, &self.home.join(".local"))?;
+        self.place(&install::plan(&archive, &self.home.join(".local"))?)
+    }
+
+    /// Put the planned files in place of the ones installed before.
+    fn place(&self, files: &[install::Planned]) -> Result<(), Error> {
         // Recorded before the first write, so an interrupted install can still be finished or removed.
         let mut planned = self.manifest(|m| m.files.clone());
-        for (path, _, _) in &files {
+        for (path, _, _) in files {
             let path = path.to_string_lossy().into_owned();
             if !planned.contains(&path) {
                 planned.push(path);
             }
         }
         self.manifest(|m| m.save(&m.version.clone(), planned.clone()))?;
-        let written: Vec<String> = install::install(&files)?
+        let written: Vec<String> = install::install(files)?
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
@@ -532,7 +561,7 @@ impl Lsfg {
     }
 
     /// Remove the lsfg-vk files DeckyLS installed. The config file stays: it is the user's settings.
-    async fn remove_lsfg(&self, appid: &Value, name: &Value) -> Value {
+    async fn remove_lsfg(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
         {
             let _lock = self.lock.lock().await;
             let files = self.manifest(|m| m.files.clone());
@@ -598,7 +627,7 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
             &[a.clone(), n.clone()],
             move |[appid, name]| {
                 let s = s1.clone();
-                async move { Ok(ok(Some(s.state(&appid, &name).await))) }
+                async move { Ok(ok(Some(s.state(&appid, &name).await?))) }
             },
         )
         .rpc(
@@ -613,13 +642,13 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                     let (Some(ids), Some(name), Some(clean)) =
                         (valid_ids(&ids), name.as_str(), clean)
                     else {
-                        return Ok(s.refuse(INVALID, &appid, &game).await);
+                        return s.refuse(INVALID, &appid, &game).await;
                     };
                     let shown = py::head(py::strip(name), 128);
                     let name = if shown.is_empty() {
                         ids[0].clone()
                     } else {
-                        shown
+                        shown.to_owned()
                     };
                     let what = format!(
                         "profile {}: {}",
@@ -629,13 +658,13 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                             clean.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()
                         ))
                     );
-                    Ok(s.change(
+                    s.change(
                         |data| config::set_profile(data, &name, &ids, clean),
                         what,
                         &appid,
                         &game,
                     )
-                    .await)
+                    .await
                 }
             },
         )
@@ -648,13 +677,13 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                 let s = s3.clone();
                 async move {
                     let Some(allowed) = allowed.as_bool() else {
-                        return Ok(s.refuse(INVALID, &appid, &game).await);
+                        return s.refuse(INVALID, &appid, &game).await;
                     };
                     let what = format!("allow_fp16 = {}", if allowed { "True" } else { "False" });
                     let set = |data: &mut toml::Table| {
                         config::set_global(data, "allow_fp16", toml::Value::Boolean(allowed))
                     };
-                    Ok(s.change(set, what, &appid, &game).await)
+                    s.change(set, what, &appid, &game).await
                 }
             },
         )
@@ -667,13 +696,11 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                 let s = s4.clone();
                 async move {
                     let Some(ids) = valid_ids(&ids) else {
-                        return Ok(s.refuse(INVALID, &appid, &game).await);
+                        return s.refuse(INVALID, &appid, &game).await;
                     };
                     let what = format!("profile {}: removed", py::str_of(&json!(ids)));
-                    Ok(
-                        s.change(|data| config::remove_ids(data, &ids), what, &appid, &game)
-                            .await,
-                    )
+                    s.change(|data| config::remove_ids(data, &ids), what, &appid, &game)
+                        .await
                 }
             },
         )
@@ -684,7 +711,7 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
             &[a.clone(), n.clone()],
             move |[appid, name]| {
                 let s = s5.clone();
-                async move { Ok(s.reset_config(&appid, &name).await) }
+                async move { s.reset_config(&appid, &name).await }
             },
         )
         .rpc(
@@ -699,7 +726,7 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
         )
         .rpc(&rpc, "remove_lsfg", &[], &[a, n], move |[appid, name]| {
             let s = s7.clone();
-            async move { Ok(s.remove_lsfg(&appid, &name).await) }
+            async move { s.remove_lsfg(&appid, &name).await }
         })
         .rpc(&rpc, "check_for_updates", &[], &[], move |[]| {
             let s = s8.clone();
@@ -727,18 +754,26 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
 }
 
 fn main() {
-    let lsfg = Lsfg::new(
-        dk::plugin::user_home().unwrap_or_default(),
-        dk::plugin::plugin_dir().unwrap_or_default(),
-        &dk::plugin::settings_dir().unwrap_or_default(),
-        PathBuf::from("/proc"),
+    // without these folders every path would be relative to wherever the process was started
+    let folders = (
+        dk::user_home(),
+        dk::plugin::plugin_dir(),
+        dk::plugin::settings_dir(),
     );
+    let (Ok(home), Some(plugin_dir), Some(settings_dir)) = folders else {
+        eprintln!(
+            "DeckyLS cannot start: Decky did not say where the home, plugin and settings folders are"
+        );
+        std::process::exit(1);
+    };
+    let lsfg = Lsfg::new(home, plugin_dir, &settings_dir, PathBuf::from("/proc"));
     plugin(Rc::new(lsfg), Ready::new()).run()
 }
 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use dk::fs::fault;
 
     /// A folder of its own for each test, removed afterwards.
     pub(crate) struct TempDir(pub PathBuf);
@@ -767,6 +802,11 @@ pub(crate) mod tests {
     }
 
     fn set_up() -> (TempDir, Plugin) {
+        let (dir, _, plugin) = parts();
+        (dir, plugin)
+    }
+
+    fn parts() -> (TempDir, Rc<Lsfg>, Plugin) {
         let dir = TempDir::new();
         for folder in ["home", "plugins/DeckyLS", "settings", "proc"] {
             std::fs::create_dir_all(dir.join(folder)).unwrap();
@@ -785,7 +825,147 @@ pub(crate) mod tests {
         let ready = Ready::new();
         lsfg.start();
         ready.set();
-        (dir, plugin(Rc::new(lsfg), ready))
+        let lsfg = Rc::new(lsfg);
+        (dir, lsfg.clone(), plugin(lsfg, ready))
+    }
+
+    /// Every file below `folder`, by relative path.
+    fn files_in(folder: &Path) -> Vec<(String, Vec<u8>)> {
+        let mut found = vec![];
+        let mut left = vec![folder.to_owned()];
+        while let Some(dir) = left.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {
+                match entry.path() {
+                    path if path.is_dir() => left.push(path),
+                    path => found.push((
+                        path.strip_prefix(folder)
+                            .unwrap()
+                            .to_string_lossy()
+                            .replace('\\', "/"),
+                        std::fs::read(&path).unwrap(),
+                    )),
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    #[test]
+    fn a_full_disk_keeps_the_config_and_says_so() {
+        let (dir, plugin) = set_up();
+        let set = |multiplier: i64| {
+            vec![
+                json!(["10"]),
+                json!("Game"),
+                settings_json(json!(multiplier), json!(1)),
+            ]
+        };
+        assert_eq!(plugin.call("set_profile", set(2)).unwrap()["ok"], true);
+        assert_eq!(plugin.call("set_profile", set(3)).unwrap()["ok"], true); // the user's file has its backup now
+        let before = files_in(&dir.0);
+        fault::fail_after_bytes(0, fault::ENOSPC);
+        let answer = plugin.call("set_profile", set(4)).unwrap();
+        fault::clear();
+        assert_eq!(answer["ok"], false);
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap()
+                .starts_with("Could not save lsfg-vk's config file: "),
+            "{answer}"
+        );
+        assert_eq!(answer["state"]["games"][0]["settings"]["multiplier"], 3);
+        assert_eq!(files_in(&dir.0), before);
+    }
+
+    #[test]
+    fn a_kill_at_any_step_leaves_a_whole_config_and_no_temp_files_after_a_restart() {
+        let save = |lsfg: &Lsfg, multiplier: i64| {
+            let mut data = config::load(&lsfg.config_path).unwrap();
+            let settings = vec![("multiplier".to_owned(), toml::Value::Integer(multiplier))];
+            config::set_profile(&mut data, "Game", &["10".to_owned()], settings);
+            config::save(&lsfg.config_path, &mut data)
+        };
+        let (_dir, lsfg, _plugin) = parts();
+        save(&lsfg, 2).unwrap();
+        fault::record();
+        save(&lsfg, 3).unwrap();
+        let steps = fault::steps().len();
+        assert!(steps > 1);
+        for step in 0..steps {
+            let (dir, lsfg, _plugin) = parts();
+            save(&lsfg, 2).unwrap();
+            fault::kill_at_step(step);
+            let _ = save(&lsfg, 3);
+            fault::clear();
+            lsfg.start();
+            let data = config::load(&lsfg.config_path).unwrap();
+            let multiplier = config::profile(&data, 0)["multiplier"].as_integer();
+            assert!(matches!(multiplier, Some(2 | 3)), "step {step}");
+            let left = files_in(&dir.0);
+            assert!(
+                !left.iter().any(|(name, _)| name.ends_with(".tmp")),
+                "step {step}: {left:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_install_killed_at_any_step_can_be_removed_whole() {
+        let planned = |dir: &TempDir| -> Vec<install::Planned> {
+            ["bin/lsfg-vk-cli", "lib/liblsfg.so", "share/a/b.json"]
+                .iter()
+                .map(|name| {
+                    (
+                        dir.join("home/.local").join(name),
+                        name.as_bytes().to_vec(),
+                        0o755,
+                    )
+                })
+                .collect()
+        };
+        let (dir, lsfg, _plugin) = parts();
+        fault::record();
+        lsfg.place(&planned(&dir)).unwrap();
+        let steps = fault::steps().len();
+        fault::clear();
+        assert_eq!(files_in(&dir.join("home")).len(), 3);
+        for step in 0..steps {
+            let (dir, lsfg, plugin) = parts();
+            fault::kill_at_step(step);
+            let _ = lsfg.place(&planned(&dir));
+            fault::clear();
+            lsfg.start();
+            assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+            assert_eq!(files_in(&dir.join("home")), vec![], "step {step}");
+        }
+    }
+
+    /// A check that could not run is asked again after a minute; until then the panel's polls do not repeat it.
+    #[cfg(unix)]
+    #[test]
+    fn a_failed_health_check_is_not_kept() {
+        use std::os::unix::fs::{PermissionsExt, symlink};
+        let (dir, lsfg, plugin) = parts();
+        let cli = dir.join("home/.local/bin/lsfg-vk-cli");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        let shell = dir.join("sh");
+        std::fs::write(
+            &cli,
+            format!("#!{}\necho did not find any issues\n", shell.display()),
+        )
+        .unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let healthy = || plugin.call("get_state", vec![]).unwrap()["state"]["lsfg"]["ok"] == true;
+        assert!(!healthy()); // its interpreter is missing
+        symlink("/bin/sh", &shell).unwrap();
+        assert!(!healthy());
+        let long_ago = Instant::now().checked_sub(HEALTH_RETRY).unwrap();
+        lsfg.health.borrow_mut().as_mut().unwrap().failed = Some(long_ago);
+        assert!(healthy());
+        std::fs::remove_file(&shell).unwrap();
+        assert!(healthy()); // an answer is kept as long as the program is the same
     }
 
     fn settings_json(multiplier: Value, flow: Value) -> Value {

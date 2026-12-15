@@ -13,8 +13,13 @@ All notable changes to DeckyLS, newest first.
 
 ### 🐛 Fixed
 
+- **Panel:** one failed check of lsfg-vk (for example while the device was still busy starting) no longer stays in the
+  panel until the plugin restarts; lsfg-vk is asked again after a minute.
+- **Panel:** while lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the
+  whole log since the game started.
 - **Plugin:** a damaged Steam shortcuts file (for example one left full of zeros by a power cut) no longer stops the
   panel from loading; only the shortcuts in that file are left out.
+- **Plugin:** temporary files of a save cut short by a shutdown are removed at the next start.
 
 ## [1.1.0] - 2026-12-08
 
