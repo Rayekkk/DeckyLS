@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+#
 # compat_flow.sh <appid> <name>: start a game at 3x with "Keep the game's buffer count" on and FP16 off, check that
 # lsfg-vk accepts the file and uses both, screenshot the panel with the compatibility options open, then put the
 # user's config file back exactly as it was.

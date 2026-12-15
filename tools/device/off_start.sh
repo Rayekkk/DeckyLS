@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+#
 # off_start.sh <appid> <name>: start a game whose profile is Off, then turn it on live; prints lsfg-vk's log.
 set -u
 appid=$1 name=$2 D=$(dirname "$0")

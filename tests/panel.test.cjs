@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // The panel's real TSX with controlled hooks, RPC calls and timers (DeckyKit-RS's frontend_harness.cjs).
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -391,7 +392,7 @@ test('frontend panel', async () => {
     const header = all(tree).find(n => n.type?.name === 'PageHeader');
     assert.deepEqual([header.props.title, header.props.back, header.props.focus], ['About', 'DeckyLS', true]);
     assert.match(find(tree, 'Field', 'Version 0.1.0').props.description, /^Lossless Scaling frame generation/);
-    assert.ok(findText(tree, 'Rayek · BSD-3-Clause · github.com/Rayekkk/DeckyLS'));
+    assert.ok(findText(tree, 'Rayek · GPL-3.0-or-later · github.com/Rayekkk/DeckyLS'));
     assert.match(find(tree, 'Field', 'lsfg-vk').props.description, /PancakeTAS · CC BY-NC-ND 4\.0/);
     assert.match(find(tree, 'Field', 'Lossless Scaling').props.description, /^By THS/);
     assert.equal(all(tree).find(n => n.type === 'ButtonItem' && /lsfg-vk/.test(n.props.children)), undefined,

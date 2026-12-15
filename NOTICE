@@ -1,10 +1,15 @@
 DeckyLS
 Copyright (c) 2026 Rayek
 
-The plugin code (lsfg_*.py, dk_*.py, backend/, src/, tools/) is licensed under the BSD 3-Clause License, see LICENSE.
-main.py is the shim of DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS, BSD 3-Clause). The backend programs link
-DeckyKit-RS's crates deckykit (BSD 3-Clause) and dk-plugin (MIT OR Apache-2.0, forked from DeckyReloaded's drl-plugin,
-Copyright (c) 2026 DeckyReloaded contributors); their licence texts are in third_party/rust/THIRD-PARTY-LICENSES.txt.
+DeckyLS is licensed under the GNU General Public License, version 3 or (at your option) any later version, see LICENSE, with
+the additional terms in ADDITIONAL-TERMS.md. Versions up to 1.1.0 stay under the BSD 3-Clause License they were released
+with. The source of every release, including that of the programs in bin/, is at its tag in
+https://github.com/Rayekkk/DeckyLS.
+
+main.py is the shim of DeckyKit-RS (https://github.com/Rayekkk/DeckyKit-RS, GPL-3.0-or-later), a modified version of
+DeckyReloaded's (Copyright (c) 2026 DeckyReloaded contributors, MIT OR Apache-2.0). The backend programs link DeckyKit-RS's
+crates deckykit and dk-plugin; their licences, and the MIT and Apache-2.0 texts of the code dk-plugin was forked from, are
+in third_party/rust/THIRD-PARTY-LICENSES.txt.
 
 third_party/decky-api contains the licence and source of @decky/api, which is compiled into dist/index.js.
 
@@ -21,3 +26,18 @@ not modify lsfg-vk; it only writes lsfg-vk's configuration file.
 Lossless Scaling is made by THS and sold on Steam; lsfg-vk uses files from the user's own installation of it.
 
 This project is not affiliated with or endorsed by PancakeTAS, THS or Valve.
+
+Artwork
+
+The logo, icon and banner images listed here are not covered by the GNU General Public License:
+Copyright (c) 2026 Rayek. All rights reserved.
+
+  docs/banner.png
+  docs/logo.webp
+
+You may copy and redistribute them unchanged together with unmodified versions of DeckyLS, including builds made from
+its unmodified source, and show them to refer to DeckyLS, for example in an article or a plugin store. A modified
+version must use its own artwork: replace these files before you distribute it. A fork on GitHub may keep them while it is
+used only to prepare changes for this repository.
+
+Screenshots may show the Steam interface and game artwork, which belong to their owners.

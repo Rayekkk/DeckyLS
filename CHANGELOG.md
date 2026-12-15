@@ -6,6 +6,7 @@ All notable changes to DeckyLS, newest first.
 
 ### 🔧 Changed
 
+- **Plugin:** the license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
 - **Plugin:** the backend is a native program instead of Python. Settings, installed lsfg-vk files and every
   function in the panel stay as they were.
 - **Plugin:** when lsfg-vk's config file cannot be read, the reason in the panel is worded differently.

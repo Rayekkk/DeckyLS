@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: BSD-3-Clause
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
@@ -193,7 +194,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
     return (
       <PageShell onBack={close}>
         <PageHeader title="About" back="DeckyLS" onBack={close} focus={visible} />
-        <AboutPage name="DeckyLS" version={state.version} license="BSD-3-Clause" source="github.com/Rayekkk/DeckyLS"
+        <AboutPage name="DeckyLS" version={state.version} license="GPL-3.0-or-later" source="github.com/Rayekkk/DeckyLS"
           description="Lossless Scaling frame generation for the game you are playing: one menu, no launch options."
           notes="Copyright (c) 2026 Rayek. Not affiliated with or endorsed by PancakeTAS, THS or Valve."
           credits={[

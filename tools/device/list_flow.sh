@@ -1,4 +1,7 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
+#
 # list_flow.sh <appid> <name>: the games-list flow. Switch the game On (1x) while it is closed, start it, choose 2x
 # live, stop it, switch it Off again. Prints lsfg-vk's log and the panel's view of the game at each step.
 set -u
