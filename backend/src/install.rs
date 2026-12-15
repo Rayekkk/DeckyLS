@@ -24,6 +24,31 @@ const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz";
 /// The download and any redirect stay on the author's build server.
 const HOSTS: &[&str] = &["builds.lsfg-vk.dev"];
 const SHA256: &str = "08bdbdf373a111022df87dac7aa87e3b564bb841f961552e3ca85fea12b5aa74";
+/// Every file of the lsfg-vk releases DeckyLS has installed.
+const FILES: &[&str] = &[
+    "bin/lsfg-vk-cli",
+    "bin/lsfg-vk-ui",
+    "lib/liblsfg-vk-layer.so",
+    "lib/liblsfg-vk-layer.x86.so",
+    "share/applications/gay.pancake.lsfg-vk-ui.desktop",
+    "share/icons/hicolor/256x256/apps/gay.pancake.lsfg-vk-ui.png",
+    "share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.json",
+    "share/vulkan/implicit_layer.d/VkLayer_LSFGVK_frame_generation.x86.json",
+];
+/// The programs that tell one of those releases from any other lsfg-vk: (version, file, SHA-256). A new pinned version
+/// adds its own and keeps these.
+pub const RELEASES: &[(&str, &str, &str)] = &[
+    (
+        "2.0.0",
+        "bin/lsfg-vk-cli",
+        "1049e406777656c28b27206aa9916699bcfb8bcd0a9e5e6e37ca2204d41d3940",
+    ),
+    (
+        "2.0.0",
+        "lib/liblsfg-vk-layer.so",
+        "f629a74b2080a7db34e0d505507c4f7ca9b392aa6232e94bc82b9ffbf3e29d61",
+    ),
+];
 /// The 2.0.0 archive is 0.5 MiB.
 const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
 /// What the archive may unpack to, in all (its files are about 3 MiB).
@@ -199,6 +224,21 @@ pub fn uninstall(files: &[String]) -> Vec<(String, String)> {
         }
     }
     failed
+}
+
+/// The release DeckyLS installs that is in prefix (~/.local) although no list says so: its version and the files
+/// there, or None for any other lsfg-vk. One of its two programs is enough, so a damaged installation is found too.
+pub fn find_release(
+    prefix: &Path,
+    releases: &[(&'static str, &str, &str)],
+) -> Option<(&'static str, Vec<String>)> {
+    let path = |name: &str| name.split('/').fold(prefix.to_owned(), |p, n| p.join(n));
+    let (version, _, _) = releases.iter().find(|(_, name, sha256)| {
+        std::fs::read(path(name)).is_ok_and(|data| dk::fs::sha256(&data) == *sha256)
+    })?;
+    let files = FILES.iter().map(|name| path(name)).filter(|p| p.exists());
+    let files = files.map(|p| p.to_string_lossy().into_owned()).collect();
+    Some((version, files))
 }
 
 fn valid_manifest(data: &Value) -> Result<(), String> {

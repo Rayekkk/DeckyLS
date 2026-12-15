@@ -266,6 +266,26 @@ impl Lsfg {
         }
     }
 
+    /// The list of installed files written again when it was lost, so lsfg-vk can still be updated and removed.
+    fn recover(&self, releases: &[(&'static str, &str, &str)]) {
+        if !self.manifest(|m| m.files.is_empty()) {
+            return;
+        }
+        let Some((version, files)) = install::find_release(&self.home.join(".local"), releases)
+        else {
+            return;
+        };
+        match self.manifest(|m| m.save(version, files)) {
+            Ok(()) => {
+                self.error.borrow_mut().clear();
+                info!(
+                    "found lsfg-vk {version} installed without a list of its files; wrote the list again"
+                );
+            }
+            Err(e) => error!("could not write the list of installed lsfg-vk files again: {e}"),
+        }
+    }
+
     /// The list of installed files, and no temp files of writes a kill cut short.
     fn start(&self) {
         let manifest = install::Manifest::open(self.manifest_path.clone());
@@ -289,6 +309,7 @@ impl Lsfg {
             }
         }
         *self.manifest.borrow_mut() = Some(manifest);
+        self.recover(install::RELEASES);
     }
 
     fn manifest<T>(&self, f: impl FnOnce(&mut install::Manifest) -> T) -> T {
@@ -940,6 +961,38 @@ pub(crate) mod tests {
             assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
             assert_eq!(files_in(&dir.join("home")), vec![], "step {step}");
         }
+    }
+
+    #[test]
+    fn a_lost_list_of_installed_files_is_written_again_for_our_release_only() {
+        let (dir, lsfg, plugin) = parts();
+        let local = dir.join("home/.local");
+        for name in ["bin/lsfg-vk-cli", "lib/liblsfg-vk-layer.so", "bin/other"] {
+            std::fs::create_dir_all(local.join(name).parent().unwrap()).unwrap();
+            std::fs::write(local.join(name), name).unwrap();
+        }
+        let managed = || plugin.call("get_state", vec![]).unwrap()["state"]["managed"] == true;
+        lsfg.recover(install::RELEASES); // someone else's build
+        assert!(!managed());
+
+        // the list is damaged and so is one of the two programs
+        std::fs::write(dir.join("settings/installed.json"), "[]").unwrap();
+        lsfg.start();
+        assert!(!lsfg.error.borrow().is_empty());
+        let layer = dk::fs::sha256(b"lib/liblsfg-vk-layer.so");
+        lsfg.recover(&[
+            ("2.0.0", "bin/lsfg-vk-cli", "0"),
+            ("2.0.0", "lib/liblsfg-vk-layer.so", &layer),
+        ]);
+        assert!(managed());
+        assert_eq!(*lsfg.error.borrow(), "");
+        lsfg.start(); // it is on disk
+        assert!(managed());
+        assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+        assert_eq!(
+            files_in(&local),
+            vec![("bin/other".to_owned(), b"bin/other".to_vec())]
+        );
     }
 
     /// A check that could not run is asked again after a minute; until then the panel's polls do not repeat it.

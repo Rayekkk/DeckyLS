@@ -26,3 +26,5 @@ Differences on purpose:
 - An app manifest without `installdir`, which Steam always writes, is not a game.
 - A health check of lsfg-vk that could not run or timed out is repeated after a minute; 1.1.0 kept it until a restart.
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
+- A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
+  them for someone else's.

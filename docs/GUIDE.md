@@ -172,7 +172,8 @@ ships it: **Install lsfg-vk** downloads the author's release archive from `build
 accepts it only if its SHA-256 matches the hash pinned in this release, refuses any entry that
 would land outside `~/.local/bin`, `~/.local/lib` and `~/.local/share`, and unpacks it there as
 lsfg-vk's own install guide does. The files written are recorded and removed only by **Remove
-lsfg-vk**. `npm run package` refuses to build a ZIP that contains any lsfg-vk or Lossless Scaling
+lsfg-vk**. When that record is lost, DeckyLS makes it again if the programs in `~/.local` are exactly the
+ones of the release it installs; any other lsfg-vk is left alone. `npm run package` refuses to build a ZIP that contains any lsfg-vk or Lossless Scaling
 file.
 
 ## Development
