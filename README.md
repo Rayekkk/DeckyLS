@@ -27,7 +27,7 @@
 | Feature | What you can do |
 |---|---|
 | **[lsfg-vk setup](docs/GUIDE.md#using-deckyls)** | Install the official, unmodified lsfg-vk 2.0.0 from its author's site with one button, checked against a pinned hash |
-| **[2× to 8× per game](docs/GUIDE.md#the-running-game)** | Set the multiplier, flow scale and performance mode for the game you are playing. Every change reaches the running game within a second |
+| **[2× to 8× per game](docs/GUIDE.md#the-running-game)** | Set the multiplier, flow scale and performance mode for the game you are playing. These changes reach the running game within a second |
 | **[All your games](docs/GUIDE.md#games)** | See every installed game, Steam and non-Steam, in one list, and turn one **On** before you start it |
 | **[Status](docs/GUIDE.md#the-running-game)** | See whether frame generation really runs in the game, and what to do when it does not |
 | **[No launch options](docs/GUIDE.md#how-it-works)** | Keep your games' launch options as they are, so other tools that use them keep working |
@@ -67,7 +67,7 @@ Not checked yet: non-Steam games, native Linux games that use Vulkan, and Linux 
 ✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
 
 ¹ Tested on the Legion Go 2 and AYANEO 3 with SteamOS 3.9.5, and on the Legion Go S.
-² Listed in **Games** with their executable name, but not tested yet.
+² Listed in **Games**. lsfg-vk joined test shortcuts on the Legion Go 2; whole games are not tested yet.
 ³ lsfg-vk itself does not support OpenGL.
 
 Every condition, model and check: [Requirements in detail in the guide](docs/GUIDE.md#requirements-in-detail).

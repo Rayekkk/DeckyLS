@@ -15,7 +15,8 @@ python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /t
   installed files.
 - `install`: the real lsfg-vk download from builds.lsfg-vk.dev, then its removal (needs the network).
 
-`checked_at` (the time of the update check) and the name of a `.corrupt-*` copy are left out. The running game and
+`checked_at` (the time of the update check), the name of a `.corrupt-*` copy, a game's `ids` and the text that refuses a
+multiplier are left out (the last two differ on purpose, below). The running game and
 the journal (`/proc`, `journalctl`) are covered by the Rust tests and on the device.
 
 Differences on purpose:
@@ -24,7 +25,12 @@ Differences on purpose:
   damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised RecursionError there and
   every panel call failed until the file was fixed.
 - An app manifest without `installdir`, which Steam always writes, is not a game.
-- A health check of lsfg-vk that could not run or timed out is repeated after a minute; 1.1.0 kept it until a restart.
+- A health check of lsfg-vk that could not run, timed out or found a problem is repeated after a minute; 1.1.0 kept it
+  until a restart.
+- A non-Steam game's executable is one of its ids only when its profile already names it; 1.1.0 always added it. For a
+  Steam game 1.1.0 ignored such a profile.
+- A new profile with the name of an earlier one gets its App ID in the name.
+- `global.dll` is written when Lossless Scaling is outside Steam's main library.
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
 - A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
   them for someone else's.

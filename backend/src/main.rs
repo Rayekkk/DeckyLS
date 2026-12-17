@@ -32,9 +32,10 @@ const SWITCHES: [&str; 3] = [
     "override_present_mode",
     "preserve_swapchain_image_count",
 ];
-const SHORTCUT_BIT: u64 = 0x8000_0000; // non-Steam shortcuts have the top bit of their app id set
-/// How long a health check that could not run is shown before lsfg-vk is asked again.
+/// How long a health check that failed or found a problem is shown before lsfg-vk is asked again.
 const HEALTH_RETRY: Duration = Duration::from_secs(60);
+const TOO_MANY: &str =
+    "DeckyLS sets up to 8×. Choose Off or 2× to 8× first, then change the other settings.";
 const INVALID: &str = "Invalid settings were rejected.";
 const REPOSITORY: &str = "Rayekkk/DeckyLS";
 /// Files every release keeps for the updaters of DeckyLS 1.x, which require them.
@@ -80,23 +81,26 @@ fn to_json(value: &toml::Value) -> Value {
     }
 }
 
-/// What lsfg-vk should match the game by: the App ID, plus the executable for non-Steam games, whose
-/// App ID Steam may not pass to the game.
-fn ids_of(appid: &str, number: u64, exe: &str) -> Vec<String> {
-    let mut ids = vec![appid.to_owned()];
-    if number & SHORTCUT_BIT != 0 && !exe.is_empty() {
-        ids.push(exe.to_owned());
+/// What lsfg-vk matches the game by: the App ID, which Steam gives to non-Steam games too. The executable only when
+/// the game's profile already names it (made by hand, or by DeckyLS 1.x for non-Steam games), as lsfg-vk then uses
+/// that one: in a new profile it would also match every other game with an executable of that name.
+fn ids_of(appid: &str, exe: &str, data: Option<&toml::Table>) -> Vec<String> {
+    let mut ids = vec![appid.to_owned(), exe.to_owned()];
+    let named = data.is_some_and(|d| {
+        config::find(d, &ids)
+            .is_some_and(|i| config::profile_ids(config::profile(d, i)).contains(&ids[1]))
+    });
+    if exe.is_empty() || !named {
+        ids.pop();
     }
     ids
 }
 
-/// `str(appid)` and its number, when the panel's appid is a positive int (Python's `True` is one too).
-fn running_game(appid: &Value) -> Option<(String, u64)> {
+/// `str(appid)`, when the panel's appid is a positive int (Python's `True` is one too).
+fn running_game(appid: &Value) -> Option<String> {
     match appid {
-        Value::Bool(true) => Some(("True".into(), 1)),
-        Value::Number(n) if !n.is_f64() => {
-            n.as_u64().filter(|n| *n > 0).map(|n| (n.to_string(), n))
-        }
+        Value::Bool(true) => Some("True".into()),
+        Value::Number(n) if !n.is_f64() => n.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
         _ => None,
     }
 }
@@ -172,7 +176,7 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
     let mut entries = vec![];
     let mut matched = HashSet::new();
     for game in games {
-        let ids = ids_of(&game.appid.to_string(), game.appid, &game.exe);
+        let ids = ids_of(&game.appid.to_string(), &game.exe, data);
         let profile = data.and_then(|d| config::find(d, &ids));
         if let Some(index) = profile {
             matched.insert(index);
@@ -214,7 +218,7 @@ struct Joined {
 struct Health {
     key: (String, SystemTime),
     value: Value,
-    /// When a check failed to run, as opposed to one that found a problem.
+    /// When the check failed to run or found a problem; lsfg-vk looks at more files than this program.
     failed: Option<Instant>,
 }
 
@@ -332,11 +336,11 @@ impl Lsfg {
         {
             return known.value.clone();
         }
-        let (value, answered) = install::healthcheck(&cli).await;
+        let value = install::healthcheck(&cli).await;
         *self.health.borrow_mut() = key.map(|key| Health {
             key,
             value: value.clone(),
-            failed: (!answered).then(Instant::now),
+            failed: (value["ok"] != true).then(Instant::now),
         });
         value
     }
@@ -406,14 +410,14 @@ impl Lsfg {
             .is_none_or(py::truthy);
         state["allow_fp16"] = json!(fp16);
         state["games"] = json!(library(&self.games.get(&self.home).await?, data.as_ref()));
-        if let Some((key, number)) = running_game(appid) {
+        if let Some(key) = running_game(appid) {
             let (k, proc) = (key.clone(), self.proc.clone());
             // a walk of /proc, off the event loop
             let running = dk::blocking(move || Ok(status::find_game(&k, &proc))).await?;
             let ids = ids_of(
                 &key,
-                number,
                 running.as_ref().map_or("", |r| r.exe.as_str()),
+                data.as_ref(),
             );
             let profile = data
                 .as_ref()
@@ -469,8 +473,12 @@ impl Lsfg {
     ) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
+            let home = self.home.clone();
+            let found = dk::blocking(move || Ok(status::lossless_scaling(&home))).await?;
             let saved = config::load(&self.config_path).and_then(|mut data| {
                 change(&mut data);
+                let dll = found["dll"].as_str().unwrap_or_default();
+                config::set_dll(&mut data, dll, &dk::steam::root(&self.home));
                 config::save(&self.config_path, &mut data)
             });
             match saved {
@@ -677,7 +685,9 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                     let (Some(ids), Some(name), Some(clean)) =
                         (valid_ids(&ids), name.as_str(), clean)
                     else {
-                        return s.refuse(INVALID, &appid, &game).await;
+                        let many = settings["multiplier"].as_i64() > Some(MAX_MULTIPLIER);
+                        let why = if many { TOO_MANY } else { INVALID };
+                        return s.refuse(why, &appid, &game).await;
                     };
                     let shown = py::head(py::strip(name), 128);
                     let name = if shown.is_empty() {
@@ -1063,6 +1073,29 @@ pub(crate) mod tests {
         assert!(healthy()); // an answer is kept as long as the program is the same
     }
 
+    /// lsfg-vk looks at other files than its program too, so a problem can go away while the program stays.
+    #[cfg(unix)]
+    #[test]
+    fn a_problem_the_health_check_found_is_looked_at_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, lsfg, plugin) = parts();
+        let cli = dir.join("home/.local/bin/lsfg-vk-cli");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        let report = dir.join("report");
+        std::fs::write(&report, "Old files were found.").unwrap();
+        std::fs::write(&cli, format!("#!/bin/sh\ncat '{}'\n", report.display())).unwrap();
+        std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let healthy = || plugin.call("get_state", vec![]).unwrap()["state"]["lsfg"]["ok"] == true;
+        assert!(!healthy());
+        std::fs::write(&report, "did not find any issues").unwrap();
+        assert!(!healthy());
+        let long_ago = Instant::now().checked_sub(HEALTH_RETRY).unwrap();
+        if let Some(failed) = &mut lsfg.health.borrow_mut().as_mut().unwrap().failed {
+            *failed = long_ago;
+        }
+        assert!(healthy());
+    }
+
     fn settings_json(multiplier: Value, flow: Value) -> Value {
         json!({"multiplier": multiplier, "flow_scale": flow, "performance_mode": false,
                "override_present_mode": true, "preserve_swapchain_image_count": false})
@@ -1094,7 +1127,7 @@ pub(crate) mod tests {
         assert_eq!(valid_ids(&json!([])), None);
         assert_eq!(valid_ids(&json!([""])), None);
         assert_eq!(valid_ids(&json!([1])), None);
-        assert_eq!(running_game(&json!(true)), Some(("True".into(), 1)));
+        assert_eq!(running_game(&json!(true)), Some("True".into()));
         assert_eq!(running_game(&json!(5.0)), None);
         assert_eq!(running_game(&json!(-1)), None);
     }
@@ -1128,6 +1161,14 @@ pub(crate) mod tests {
         let games = &answer["state"]["games"];
         assert_eq!(games[0]["name"], "Game");
         assert_eq!(games[0]["settings"]["multiplier"], 3);
+        // 10x from lsfg-vk's own settings window, sent back with another setting changed
+        let many = vec![
+            json!(["10"]),
+            json!("Game"),
+            settings_json(json!(10), json!(1)),
+        ];
+        let refused = plugin.call("set_profile", many).unwrap();
+        assert_eq!(refused["error"], TOO_MANY);
         let refused = plugin.call("set_fp16", vec![json!("no")]).unwrap();
         assert_eq!(
             (refused["ok"].clone(), refused["error"].clone()),
@@ -1197,6 +1238,114 @@ pub(crate) mod tests {
         );
         assert_eq!(state["game"]["name"], "['a']");
         assert_eq!(state["game"]["attached"], Value::Null);
+    }
+
+    #[test]
+    fn shortcuts_to_one_executable_have_their_own_settings() {
+        let (dir, plugin) = set_up();
+        let fake = dk::steam::fake::FakeSteam::new();
+        let (a, b) = ("2147483649", "2147483650");
+        fake.shortcut("42", 0x8000_0001, "A", "/a/launcher.exe");
+        fake.shortcut("42", 0x8000_0002, "B", "/b/launcher.exe");
+        let steam = dk::steam::root(&dir.join("home"));
+        std::fs::create_dir_all(steam.parent().unwrap()).unwrap();
+        std::fs::rename(&fake.root, &steam).unwrap();
+        let state = || plugin.call("get_state", vec![]).unwrap()["state"]["games"].clone();
+        let ids = state()[0]["ids"].clone();
+        let set = vec![ids, json!("A"), settings_json(json!(2), json!(1))];
+        assert_eq!(plugin.call("set_profile", set).unwrap()["ok"], true);
+        let games = state();
+        assert_eq!(games[0]["settings"]["multiplier"], 2);
+        assert_eq!(games[1]["settings"], Value::Null);
+
+        // a profile that names the executable, as 1.x wrote them, is the one lsfg-vk uses
+        let conf = dir.join("home/.config/lsfg-vk/conf.toml");
+        let text =
+            "version = 2\n[[profile]]\nname = 'A'\nactive_in = ['2147483649', 'launcher.exe']\n";
+        std::fs::write(&conf, text).unwrap();
+        let games = state();
+        assert_eq!(games[0]["ids"], json!([a, "launcher.exe"]));
+        assert_eq!(games[1]["ids"], json!([b, "launcher.exe"]));
+        let off = plugin
+            .call("remove_profile", vec![games[0]["ids"].clone()])
+            .unwrap();
+        assert_eq!(off["state"]["games"][1]["settings"], Value::Null);
+        assert!(!std::fs::read_to_string(&conf).unwrap().contains("launcher"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_running_steam_game_shows_the_profile_made_for_its_executable() {
+        let (dir, plugin) = set_up();
+        let conf = dir.join("home/.config/lsfg-vk/conf.toml");
+        std::fs::create_dir_all(conf.parent().unwrap()).unwrap();
+        let text =
+            "version = 2\n[[profile]]\nname = 'Mine'\nactive_in = 'Game.exe'\nmultiplier = 3\n";
+        std::fs::write(&conf, text).unwrap();
+        let process = dir.join("proc/7");
+        std::fs::create_dir_all(&process).unwrap();
+        let argv = "/s/reaper\0SteamLaunch\0AppId=620\0--\0proton\0/g/Game.exe\0";
+        std::fs::write(process.join("cmdline"), argv).unwrap();
+        let state = |appid: i64| {
+            plugin
+                .call("get_state", vec![json!(appid), json!("G")])
+                .unwrap()["state"]["game"]
+                .clone()
+        };
+        assert_eq!(state(620)["settings"]["multiplier"], 3);
+        assert_eq!(state(620)["ids"], json!(["620", "Game.exe"]));
+        assert_eq!(state(621)["settings"], Value::Null);
+    }
+
+    /// lsfg-vk looks for Lossless Scaling in the home folder's library only.
+    #[test]
+    fn lossless_scaling_in_another_library_is_named_in_the_config() {
+        let (dir, plugin) = set_up();
+        let card = dir.join("card");
+        let folder = card.join("steamapps/common/Lossless Scaling");
+        std::fs::create_dir_all(&folder).unwrap();
+        let dll = folder.join("lsfg-vk.dll");
+        std::fs::write(&dll, "").unwrap();
+        let steam = dk::steam::root(&dir.join("home"));
+        std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let libraries = |path: &Path| {
+            let path = path.to_string_lossy().replace('\\', "\\\\");
+            let text = format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{path}\" }} }}");
+            std::fs::write(steam.join("steamapps/libraryfolders.vdf"), text).unwrap();
+        };
+        libraries(&card);
+        let named = || {
+            let data = config::load(&dir.join("home/.config/lsfg-vk/conf.toml")).unwrap();
+            data["global"]
+                .get("dll")
+                .and_then(|v| v.as_str().map(PathBuf::from))
+        };
+        let save = || {
+            let answer = plugin.call("set_fp16", vec![json!(true)]).unwrap();
+            assert_eq!(answer["ok"], true, "{answer}");
+        };
+        save();
+        assert_eq!(
+            named().as_deref().map(dk::fs::realpath),
+            Some(dk::fs::realpath(&dll))
+        );
+
+        // moved to the home library: the path that is gone is replaced
+        let home = steam.join("steamapps/common/Lossless Scaling");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::rename(&dll, home.join("lsfg-vk.dll")).unwrap();
+        std::fs::remove_dir(&folder).unwrap();
+        save();
+        assert_eq!(named(), Some(home.join("lsfg-vk.dll")));
+
+        // a path of the user's own stays; nothing is added where lsfg-vk finds it by itself
+        let conf = dir.join("home/.config/lsfg-vk/conf.toml");
+        std::fs::write(&conf, "version = 2\n[global]\ndll = '/mine/lsfg.dll'\n").unwrap();
+        save();
+        assert_eq!(named(), Some("/mine/lsfg.dll".into()));
+        std::fs::remove_file(&conf).unwrap();
+        save();
+        assert_eq!(named(), None);
     }
 
     #[test]

@@ -9,6 +9,9 @@
    "stdout": "(lsfg-vk) [INFO]: Loading config\nother line\n(lsfg-vk) [INFO]: Using profile with name 'Game Ten' (identified via 10)\n"
   }
  },
+ "ignore": [
+  "Invalid settings were rejected\\.|DeckyLS sets up to 8×\\. .*?settings\\."
+ ],
  "steps": [
   {
    "call": "get_state"
@@ -297,6 +300,7 @@
   }
  ],
  "ignore_keys": [
-  "checked_at"
+  "checked_at",
+  "ids"
  ]
 }

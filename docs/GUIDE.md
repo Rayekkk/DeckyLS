@@ -18,7 +18,7 @@ for the running game and tells you whether frame generation really runs.
 | **One menu** | Frame generation **Off / 2× – 8×**, flow scale and performance mode for the game you are playing |
 | **Compatibility options** | Folded away until a game needs them: **Force V-Sync** and **Keep the game's buffer count**, plus a global **Half precision (FP16)** switch |
 | **All your games** | Every installed game in alphabetical order, Steam and non-Steam, with an On / Off switch to prepare it before you start it |
-| **Live changes** | Every change reaches the running game within a second |
+| **Live changes** | The multiplier, flow scale and performance mode reach the running game within a second |
 | **No launch options** | Your games' launch options stay untouched, so other launch-option tools keep working |
 | **Honest status** | Shows whether lsfg-vk joined the game and how it found it, lsfg-vk's own health check, a missing Lossless Scaling or the wrong Steam branch |
 | **Conflict warning** | Names other installed plugins that also manage lsfg-vk |
@@ -119,7 +119,13 @@ Gaming Mode with a range of Proton games, including Nine Sols and Katana ZERO: t
 plugin, games started with and without a profile, live changes in a running game and the status the
 panel shows.
 
-Not tested yet: non-Steam games, native Linux games that use Vulkan, and Linux systems other than SteamOS.
+Version 2.0.0 was checked on the Legion Go 2 with SteamOS 3.9.8 and Decky Loader 4.0.0: the update from
+1.1.0, removing and installing lsfg-vk, and Katana ZERO started at 1× and switched to 3× while it ran.
+lsfg-vk also joined two test shortcuts by their App ID, a Windows program in Proton and a native Vulkan
+demo.
+
+Not tested yet: whole play sessions of non-Steam and native Linux games, Lossless Scaling on an SD card,
+and Linux systems other than SteamOS.
 
 Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. The backend's automated
 tests run on Linux and Windows, and the panel has its own tests. Since 2.0.0 the backend is a native
@@ -149,14 +155,17 @@ performance_mode = true
 The **Games** list comes from Steam's own files, without starting anything: the app manifests in
 every Steam library (internal drive and SD card) and the non-Steam shortcuts in `shortcuts.vdf`. Apps
 Steam classifies as tools (Proton, Steam Linux Runtime, redistributables, launcher services such as
-Ubisoft Connect Services) and Lossless Scaling itself are left out. Non-Steam games also get their
-executable name (for example `"Game.exe"`) from the shortcut, or from the command line Steam
-started them with. A game turned **On** in the list gets a profile with `multiplier = 1`, lsfg-vk's own
+Ubisoft Connect Services) and Lossless Scaling itself are left out. Every game is matched by its App ID, non-Steam
+games too. A profile that names the game's executable (for example `"Game.exe"`, made by hand or by
+DeckyLS 1.x) is shown and changed as that game's. A game turned **On** in the list gets a profile with `multiplier = 1`, lsfg-vk's own
 off switch: lsfg-vk joins the game at its start but generates no frames until you choose 2× or more.
 **Off** in the list removes the game from its profile. lsfg-vk rejects a file without profiles, so
 when the last game goes, a placeholder profile that matches no game takes its place.
 Everything else in the file, including profiles from other tools, is written back unchanged and
-checked by reading the result back before it replaces the file; comments are not kept, so your
+checked by reading the result back before it replaces the file. The path of Lossless Scaling's
+`lsfg-vk.dll` is added when it is installed outside Steam's main library, such as on an SD card, because
+lsfg-vk does not look there. Two games with one title get profiles with different names, because lsfg-vk
+tells them apart by name when the file changes. Comments are not kept, so your
 original file is copied once to `conf.toml.bak-deckyls`.
 
 lsfg-vk logs through the Steam client into the user journal. The **Status** line reads the profile

@@ -16,13 +16,22 @@ All notable changes to DeckyLS, newest first.
 
 **Panel**
 
-- One failed check of lsfg-vk (for example while the device was still busy starting) no longer stays in the panel
-  until the plugin restarts; lsfg-vk is asked again after a minute.
+- A failed check of lsfg-vk, or a problem it found that is fixed since, no longer stays in the panel until the plugin
+  restarts; lsfg-vk is asked again after a minute.
 - When DeckyLS's list of the lsfg-vk files it installed is lost or damaged, the list is made again, so lsfg-vk can
   still be updated and removed. Another version or build of lsfg-vk is still left alone.
 - While lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the whole log
   since the game started.
+- A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
+- Changing a game set above 8× in another tool says to choose 2× to 8× first, instead of only that it was rejected.
 - A change that could not be saved says so even when another change succeeds at the same moment.
+
+**Games**
+
+- Frame generation works with Lossless Scaling on an SD card or in another Steam library: change any setting once.
+- Two non-Steam games with executables of the same name no longer share their settings. Where they already do, turn
+  them off and on again.
+- Two games with the same title no longer take each other's settings while they run.
 
 **Plugin**
 

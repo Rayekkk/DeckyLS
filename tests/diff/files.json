@@ -50,6 +50,7 @@
   }
  ],
  "ignore_keys": [
-  "checked_at"
+  "checked_at",
+  "ids"
  ]
 }

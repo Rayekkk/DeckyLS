@@ -256,9 +256,19 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Vec<(
             profiles(data).len() - 1
         }
     };
+    // lsfg-vk reloads a running game's settings from the first profile with the name it joined with
+    let named = profile(data, index).get("name").cloned();
+    let taken = named.is_some()
+        && all(data)
+            .take(index)
+            .any(|p| p.get("name") == named.as_ref());
     let profile = profiles_mut(data)[index]
         .as_table_mut()
         .expect("load checked it");
+    if let (true, Some(Value::String(name))) = (taken, named) {
+        let name = format!("{name} ({})", ids[0]);
+        profile.insert("name".into(), Value::String(name));
+    }
     for (key, value) in settings {
         profile.insert(key, value);
     }
@@ -268,6 +278,23 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Vec<(
 pub fn set_global(data: &mut Table, key: &str, value: Value) {
     if let Some(Value::Table(global)) = data.get_mut("global") {
         global.insert(key.into(), value);
+    }
+}
+
+/// Name Lossless Scaling's DLL (`dll`, "" = not found) for an lsfg-vk that would not find it: one outside Steam's main
+/// library (`main`), the only one lsfg-vk looks in, or one that moved to another library since. Any other path in the
+/// file is the user's.
+pub fn set_dll(data: &mut Table, dll: &str, main: &Path) {
+    let wanted = match data["global"].get("dll") {
+        Some(Value::String(path)) => {
+            let path = Path::new(path);
+            path.ends_with("Lossless Scaling/lsfg-vk.dll") && !path.exists()
+        }
+        Some(_) => false,
+        None => !Path::new(dll).starts_with(main),
+    };
+    if wanted && !dll.is_empty() {
+        set_global(data, "dll", Value::String(dll.to_owned()));
     }
 }
 
@@ -392,6 +419,30 @@ mod tests {
 
     fn ids(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    /// lsfg-vk reloads a running game's settings from the first profile with the name it joined with.
+    #[test]
+    fn a_profile_never_shares_the_name_of_an_earlier_one() {
+        let name = |data: &Table, n: usize| profile(data, n)["name"].as_str().unwrap().to_owned();
+        let mut data = empty();
+        set_profile(&mut data, "Same", &ids(&["1"]), vec![]);
+        set_profile(&mut data, "Same", &ids(&["2"]), vec![]);
+        assert_eq!(
+            (name(&data, 0), name(&data, 1)),
+            ("Same".into(), "Same (2)".into())
+        );
+        // profiles of 1.x: the later one gets its own name with its next change, the first keeps its
+        data = read(
+            b"version = 2\n[[profile]]\nname='Same'\nactive_in='1'\n[[profile]]\nname='Same'\nactive_in='2'\n",
+        )
+        .unwrap();
+        set_profile(&mut data, "x", &ids(&["1"]), vec![]);
+        set_profile(&mut data, "x", &ids(&["2"]), vec![]);
+        assert_eq!(
+            (name(&data, 0), name(&data, 1)),
+            ("Same".into(), "Same (2)".into())
+        );
     }
 
     /// The bytes DeckyLS 1.x (Python 3.14, lsfg_config.dumps) wrote for the same data.
