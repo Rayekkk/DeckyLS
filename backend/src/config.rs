@@ -283,8 +283,8 @@ pub fn set_global(data: &mut Table, key: &str, value: Value) {
 
 /// Name Lossless Scaling's DLL (`dll`, "" = not found) for an lsfg-vk that would not find it: one outside Steam's main
 /// library (`main`), the only one lsfg-vk looks in, or one that moved to another library since. Any other path in the
-/// file is the user's.
-pub fn set_dll(data: &mut Table, dll: &str, main: &Path) {
+/// file is the user's. Says whether it wrote one.
+pub fn set_dll(data: &mut Table, dll: &str, main: &Path) -> bool {
     let wanted = match data["global"].get("dll") {
         Some(Value::String(path)) => {
             let path = Path::new(path);
@@ -293,9 +293,11 @@ pub fn set_dll(data: &mut Table, dll: &str, main: &Path) {
         Some(_) => false,
         None => !Path::new(dll).starts_with(main),
     };
-    if wanted && !dll.is_empty() {
+    let write = wanted && !dll.is_empty();
+    if write {
         set_global(data, "dll", Value::String(dll.to_owned()));
     }
+    write
 }
 
 fn is_bare(key: &str) -> bool {
@@ -564,6 +566,22 @@ mod tests {
             std::fs::read_to_string(dir.join("dotfiles/conf.toml.bak")).unwrap(),
             written
         );
+    }
+
+    /// Only a missing file is an empty one: taking a file that cannot be read for empty would replace the user's.
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_an_empty_one() {
+        let dir = TempDir::new();
+        let path = dir.0.join("conf.toml");
+        assert!(load(&path).is_ok());
+        std::fs::create_dir(&path).unwrap(); // reading a folder fails for root too
+        assert_eq!(load(&path).unwrap_err().name(), CONFIG_ERROR);
+        assert!(reset(&path).is_err());
+        assert!(path.is_dir());
+        std::fs::remove_dir(&path).unwrap();
+        std::fs::write(&path, "version = 2\n[global]\nx = =\n").unwrap();
+        let why = load(&path).unwrap_err().message().to_owned();
+        assert!(why.contains("(at line 3, column 5)"), "{why}");
     }
 
     #[test]

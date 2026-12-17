@@ -60,6 +60,15 @@ test('frontend panel', async () => {
     await settle();
     tree = h.render();
     assert.match(find(tree, 'Field', 'Status').props.description, /Restart the game/);
+    // a game still starting (Proton, a launcher) is not told to restart
+    const starting = game({ name: 'Nine Sols', ids: ['1809540'], multiplier: 2, flow_scale: 1, performance_mode: true, ...Q });
+    starting.game.starting = true;
+    const late = panel({ appid: 1809540, display_name: 'Nine Sols' });
+    late.render();
+    await settle();
+    late.respond('get_state', starting);
+    await settle();
+    assert.match(find(late.render(), 'Field', 'Status').props.description, /^Waiting for lsfg-vk/);
   }
 
   // Slider steps are saved once, after the user stops moving it; attached status names how lsfg-vk found the game.
@@ -426,6 +435,47 @@ test('frontend panel', async () => {
     plugin.onDismount();
     await updates.run('check');
     assert.equal(h.calls.length, asked, 'an unloaded plugin sends nothing');
+  }
+
+  // What the panel says about lsfg-vk itself and about other tools' part in it.
+  {
+    const shown = async state => {
+      const h = panel({ appid: 1809540, display_name: 'Nine Sols' });
+      h.render();
+      await settle();
+      h.respond('get_state', state);
+      await settle();
+      return { h, tree: h.render() };
+    };
+    const button = (tree, text) => all(tree).find(n => n.type === 'ButtonItem' && n.props.children === text);
+    const text = children => [children].flat().join('');
+
+    const on = { name: 'Nine Sols', ids: ['1809540'], multiplier: 2, flow_scale: 1, performance_mode: true, ...Q };
+    let { tree } = await shown(game(on, { profile: 'Theirs', via: 'executable' }));
+    assert.equal(find(tree, 'Field', 'Status').props.description, 'lsfg-vk uses the profile "Theirs" for this game.');
+    assert.equal(button(tree, 'Update lsfg-vk to 2.0.0'), undefined, 'the pinned version is installed');
+
+    ({ tree } = await shown({ ...base, rivals: ['decky-lsfg-vk', 'MAKO'] }));
+    assert.ok(all(tree).some(n => n.type?.name === 'Note' && /decky-lsfg-vk, MAKO.*only one/.test(text(n.props.children))));
+
+    // not DeckyLS's installation: nothing to update or remove, and its problem is shown as lsfg-vk words it
+    ({ tree } = await shown({ ...base, managed: false, managed_version: '', lsfg: { ok: false, text: 'Layer missing.', version: '2.0.1' } }));
+    assert.equal(find(tree, 'Field', 'Version 2.0.1').props.description, 'Installed by something else. Layer missing.');
+    assert.equal(button(tree, 'Remove lsfg-vk'), undefined);
+    assert.equal(button(tree, 'Update lsfg-vk to 2.0.0'), undefined);
+
+    const old = await shown({ ...base, managed_version: '1.9.0' });
+    button(old.tree, 'Update lsfg-vk to 2.0.0').props.onClick();
+    await settle();
+    assert.ok(old.h.calls.some(c => c.name === 'install_lsfg'));
+    assert.equal(button(old.h.render(), 'Remove lsfg-vk').props.disabled, true, 'not while it is being installed');
+
+    // nothing can be saved into a config file that cannot be used
+    ({ tree } = await shown({ ...game(on), config_error: 'Unreadable.' }));
+    for (const [type, label] of [['DropdownItem', 'Frame generation'], ['SliderField', 'Flow scale'],
+      ['ToggleField', 'Performance mode'], ['ToggleField', 'Half precision (FP16)']]) {
+      assert.equal(find(tree, type, label).props.disabled, true, label);
+    }
   }
 
   // A refused change answers with the state, whose error stays on screen.

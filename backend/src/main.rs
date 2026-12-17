@@ -34,6 +34,8 @@ const SWITCHES: [&str; 3] = [
 ];
 /// How long a health check that failed or found a problem is shown before lsfg-vk is asked again.
 const HEALTH_RETRY: Duration = Duration::from_secs(60);
+/// How long after its start, in seconds, a game may still be on its way to lsfg-vk (Proton, launchers).
+const JOIN_TIME: f64 = 60.0;
 const TOO_MANY: &str =
     "DeckyLS sets up to 8×. Choose Off or 2× to 8× first, then change the other settings.";
 const INVALID: &str = "Invalid settings were rejected.";
@@ -205,6 +207,13 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
     entries
 }
 
+/// Seconds since the epoch, as `status::Running::started` counts them.
+fn now() -> f64 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64())
+}
+
 /// The joined profile of one game session: (profile, how it was identified), and when it was last looked for.
 struct Joined {
     key: (String, u64),
@@ -315,6 +324,9 @@ impl Lsfg {
         }
         *self.manifest.borrow_mut() = Some(manifest);
         self.recover(install::RELEASES);
+        let found = status::lossless_scaling(&self.home);
+        // a file that cannot be read is reported by every state the panel gets
+        let _ = self.load_config(found["dll"].as_str().unwrap_or_default());
     }
 
     fn manifest<T>(&self, f: impl FnOnce(&mut install::Manifest) -> T) -> T {
@@ -361,9 +373,7 @@ impl Lsfg {
         {
             return attached;
         }
-        let now = SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map_or(0.0, |d| d.as_secs_f64());
+        let now = now();
         let lines = status::journal_since(status::read_from(started, until, now)).await;
         let until = if lines.is_some() { Some(now) } else { until };
         let attached = status::attached_profile(&lines.unwrap_or_default());
@@ -376,12 +386,40 @@ impl Lsfg {
         attached
     }
 
+    /// conf.toml as it is on disk. An existing one is told first where Lossless Scaling (`dll`) is now, when it moved
+    /// to a library lsfg-vk does not look in: the games would not start until the next change in the panel.
+    fn load_config(&self, dll: &str) -> Result<toml::Table, Error> {
+        let mut data = config::load(&self.config_path)?;
+        // after a failed change the next one that succeeds writes it; trying every 5 s would fill the log
+        if self.error.borrow().is_empty()
+            && self.config_path.exists()
+            && config::set_dll(&mut data, dll, &dk::steam::root(&self.home))
+        {
+            match config::save(&self.config_path, &mut data) {
+                Ok(()) => {
+                    info!("Lossless Scaling is in another Steam library; lsfg-vk's config names it")
+                }
+                Err(e) => self.save_failed(&e),
+            }
+        }
+        Ok(data)
+    }
+
+    fn save_failed(&self, e: &Error) {
+        *self.error.borrow_mut() = match e.is_os() {
+            true => format!("Could not save lsfg-vk's config file: {}", e.shown()),
+            false => e.message().to_owned(),
+        };
+        error!("saving the lsfg-vk config failed: {e}");
+    }
+
     async fn state(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
         let health = self.healthcheck().await;
         let (managed, managed_version) =
             self.manifest(|m| (!m.files.is_empty(), m.version.clone()));
         let home_ls = self.home.clone();
         let ls_status = dk::blocking(move || Ok(status::lossless_scaling(&home_ls))).await?;
+        let config = self.load_config(ls_status["dll"].as_str().unwrap_or_default());
         let mut state = json!({
             "version": self.version,
             "home": self.home.to_string_lossy(), // the panel shows a downloaded update's path as ~/…
@@ -397,7 +435,7 @@ impl Lsfg {
             "games": [],
             "game": null,
         });
-        let data = match config::load(&self.config_path) {
+        let data = match config {
             Ok(data) => Some(data),
             Err(e) => {
                 state["config_error"] = json!(e.message());
@@ -436,6 +474,9 @@ impl Lsfg {
                 true => self.attached(&key, started).await,
                 false => None,
             };
+            // Proton and the game's launcher run before the game uses Vulkan, which is when lsfg-vk joins
+            let starting =
+                wanted && attached.is_none() && (0.0..JOIN_TIME).contains(&(now() - started));
             state["game"] = json!({
                 "appid": appid,
                 "name": py::head(&py::str_of(name), 128).to_owned(),
@@ -444,6 +485,9 @@ impl Lsfg {
                 "settings": profile.map_or(Value::Null, view),
                 "attached": attached.map(|(profile, via)| json!({"profile": profile, "via": via})),
             });
+            if starting {
+                state["game"]["starting"] = json!(true);
+            }
         }
         Ok(state)
     }
@@ -486,13 +530,7 @@ impl Lsfg {
                     self.error.borrow_mut().clear();
                     info!("{what}");
                 }
-                Err(e) => {
-                    *self.error.borrow_mut() = match e.is_os() {
-                        true => format!("Could not save lsfg-vk's config file: {}", e.shown()),
-                        false => e.message().to_owned(),
-                    };
-                    error!("saving the lsfg-vk config failed: {e}");
-                }
+                Err(e) => self.save_failed(&e),
             }
             self.error.borrow().clone()
         };
@@ -1120,6 +1158,11 @@ pub(crate) mod tests {
         let mut extra = settings_json(json!(2), json!(1));
         extra["x"] = json!(1);
         assert!(settings(&extra).is_none());
+        let mut other = settings_json(json!(2), json!(1));
+        other.as_object_mut().unwrap().remove("performance_mode");
+        assert!(settings(&other).is_none());
+        other["x"] = json!(true);
+        assert!(settings(&other).is_none());
         assert_eq!(
             valid_ids(&json!(["1", "a.exe"])),
             Some(vec!["1".into(), "a.exe".into()])
@@ -1129,6 +1172,7 @@ pub(crate) mod tests {
         assert_eq!(valid_ids(&json!([1])), None);
         assert_eq!(running_game(&json!(true)), Some("True".into()));
         assert_eq!(running_game(&json!(5.0)), None);
+        assert_eq!(running_game(&json!(0)), None);
         assert_eq!(running_game(&json!(-1)), None);
     }
 
@@ -1295,6 +1339,146 @@ pub(crate) mod tests {
         assert_eq!(state(620)["settings"]["multiplier"], 3);
         assert_eq!(state(620)["ids"], json!(["620", "Game.exe"]));
         assert_eq!(state(621)["settings"], Value::Null);
+    }
+
+    #[test]
+    fn a_game_that_just_started_is_not_yet_one_lsfg_vk_missed() {
+        let (dir, plugin) = set_up();
+        let set = |multiplier: i64| {
+            let settings = settings_json(json!(multiplier), json!(1));
+            let args = vec![json!(["620"]), json!("G"), settings];
+            assert_eq!(plugin.call("set_profile", args).unwrap()["ok"], true);
+        };
+        let process = dir.join("proc/7");
+        std::fs::create_dir_all(&process).unwrap();
+        let argv = "/s/reaper\0SteamLaunch\0AppId=620\0--\0/g/game\0";
+        std::fs::write(process.join("cmdline"), argv).unwrap();
+        let stat = format!("7 (reaper) S {}0 20", "1 ".repeat(18));
+        std::fs::write(process.join("stat"), stat).unwrap();
+        let starting = |seconds_ago: f64| {
+            let epoch = SystemTime::UNIX_EPOCH.elapsed().unwrap().as_secs_f64();
+            let boot = format!("btime {}\n", (epoch - seconds_ago) as i64);
+            std::fs::write(dir.join("proc/stat"), boot).unwrap();
+            let state = plugin.call("get_state", vec![json!(620), json!("G")]);
+            state.unwrap()["state"]["game"]["starting"] == true
+        };
+        set(2);
+        assert!(starting(5.0));
+        assert!(!starting(90.0));
+        assert!(!starting(-30.0), "the clock was set back");
+        set(1);
+        assert!(!starting(5.0), "off: nothing to wait for");
+        set(2);
+        std::fs::remove_file(process.join("stat")).unwrap();
+        assert!(!starting(5.0), "start time unknown");
+    }
+
+    /// The journal is not asked again for a game lsfg-vk joined, nor within 10 s of the last look.
+    #[test]
+    fn what_the_journal_said_is_kept_for_that_game_session() {
+        let (dir, lsfg, plugin) = parts();
+        let settings = settings_json(json!(2), json!(1));
+        plugin
+            .call("set_profile", vec![json!(["620"]), json!("G"), settings])
+            .unwrap();
+        let process = dir.join("proc/7");
+        std::fs::create_dir_all(&process).unwrap();
+        let argv = "/s/reaper\0SteamLaunch\0AppId=620\0--\0/g/game\0";
+        std::fs::write(process.join("cmdline"), argv).unwrap();
+        let stat = format!("7 (reaper) S {}0 20", "1 ".repeat(18));
+        std::fs::write(process.join("stat"), stat).unwrap();
+        let boot = now().trunc() - 90.0; // recent, or the PC's whole journal would be read
+        std::fs::write(dir.join("proc/stat"), format!("btime {boot}\n")).unwrap();
+        let joined = Some(("G".to_owned(), "Steam App ID".to_owned()));
+        // what a state shows as joined, and whether it looked in the journal, for what was remembered before
+        let state = |appid: &str, attached: &Option<(String, String)>, ago: u64| {
+            let checked = Instant::now()
+                .checked_sub(Duration::from_secs(ago))
+                .unwrap();
+            *lsfg.joined.borrow_mut() = Some(Joined {
+                key: (appid.to_owned(), boot.to_bits()),
+                attached: attached.clone(),
+                checked,
+                until: None,
+            });
+            let state = plugin.call("get_state", vec![json!(620), json!("G")]);
+            let shown = state.unwrap()["state"]["game"]["attached"].clone();
+            let looked = lsfg.joined.borrow().as_ref().unwrap().checked != checked;
+            (shown, looked)
+        };
+        let shown = json!({"profile": "G", "via": "Steam App ID"});
+        assert_eq!(state("620", &joined, 60), (shown, false));
+        assert_eq!(state("620", &None, 2), (Value::Null, false));
+        assert_eq!(state("620", &None, 60), (Value::Null, true));
+        assert_eq!(state("10", &joined, 2), (Value::Null, true), "another game");
+    }
+
+    /// A build from a package manager or another plugin is used as it is, never replaced.
+    #[test]
+    fn somebody_elses_lsfg_vk_is_not_installed_over() {
+        let (dir, _, plugin) = parts();
+        let cli = dir.join("home/.local/bin/lsfg-vk-cli");
+        std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+        std::fs::write(&cli, "#!/bin/sh\n").unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o755))
+            .unwrap();
+        for method in ["install_lsfg", "remove_lsfg"] {
+            let answer = plugin.call(method, vec![]).unwrap();
+            assert_eq!(answer["ok"], method == "remove_lsfg", "{answer}");
+            assert_eq!(answer["state"]["managed"], false);
+            assert_eq!(std::fs::read(&cli).unwrap(), b"#!/bin/sh\n");
+        }
+        assert_eq!(files_in(&dir.join("home")).len(), 1);
+    }
+
+    /// Moved in Steam after the games were set up: no change in the panel follows, so the next state or start has to
+    /// write the new place.
+    #[test]
+    fn lossless_scaling_moved_to_another_library_is_followed_by_itself() {
+        let (dir, lsfg, plugin) = parts();
+        let steam = dk::steam::root(&dir.join("home"));
+        let main = steam.join("steamapps/common/Lossless Scaling");
+        let card = dir.join("card/steamapps/common/Lossless Scaling");
+        std::fs::create_dir_all(&main).unwrap();
+        std::fs::create_dir_all(&card).unwrap();
+        let path = dir.join("card").to_string_lossy().replace('\\', "\\\\");
+        let text = format!("\"libraryfolders\" {{ \"0\" {{ \"path\" \"{path}\" }} }}");
+        std::fs::write(steam.join("steamapps/libraryfolders.vdf"), text).unwrap();
+        let conf = dir.join("home/.config/lsfg-vk/conf.toml");
+        let named = || {
+            let data = config::load(&conf).unwrap();
+            let dll = data["global"].get("dll")?.as_str().map(PathBuf::from)?;
+            Some(dk::fs::realpath(&dll))
+        };
+        let state = || plugin.call("get_state", vec![]).unwrap()["state"].clone();
+        let (at_home, on_card) = (main.join("lsfg-vk.dll"), card.join("lsfg-vk.dll"));
+        std::fs::write(&on_card, "").unwrap();
+        state();
+        assert!(!conf.exists(), "no config file is made only for this");
+        std::fs::rename(&on_card, &at_home).unwrap();
+        plugin.call("set_fp16", vec![json!(true)]).unwrap();
+        assert_eq!(named(), None);
+        let before = std::fs::read(&conf).unwrap();
+
+        // a write that fails is reported, and not tried again every 5 s
+        std::fs::rename(&at_home, &on_card).unwrap();
+        fault::fail_after_bytes(0, fault::ENOSPC);
+        let error = state()["error"].as_str().unwrap().to_owned();
+        fault::clear();
+        assert!(
+            error.starts_with("Could not save lsfg-vk's config file: "),
+            "{error}"
+        );
+        assert_eq!(state()["error"], error.as_str());
+        assert_eq!(std::fs::read(&conf).unwrap(), before);
+        lsfg.error.borrow_mut().clear();
+
+        assert_eq!(state()["error"], "");
+        assert_eq!(named(), Some(dk::fs::realpath(&on_card)));
+        std::fs::rename(&on_card, &at_home).unwrap();
+        lsfg.start();
+        assert_eq!(named(), Some(dk::fs::realpath(&at_home)));
     }
 
     /// lsfg-vk looks for Lossless Scaling in the home folder's library only.

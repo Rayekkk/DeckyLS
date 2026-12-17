@@ -47,6 +47,7 @@ generation runs in the game.
 | Status | Meaning |
 |---|---|
 | On: lsfg-vk is running in this game | Frame generation runs; the panel says how lsfg-vk recognised the game |
+| Waiting for lsfg-vk to join the game | The game started less than a minute ago and lsfg-vk is not in it yet |
 | Restart the game to start frame generation | The game was started before it was turned on in the games list |
 | lsfg-vk uses the profile "…" for this game | Another profile matches the game first (for example one made by another tool); change that one under **Games** |
 | Off | Frame generation is off for this game; choose 2×, 3× or 4× to start it |
@@ -164,7 +165,7 @@ when the last game goes, a placeholder profile that matches no game takes its pl
 Everything else in the file, including profiles from other tools, is written back unchanged and
 checked by reading the result back before it replaces the file. The path of Lossless Scaling's
 `lsfg-vk.dll` is added when it is installed outside Steam's main library, such as on an SD card, because
-lsfg-vk does not look there. Two games with one title get profiles with different names, because lsfg-vk
+lsfg-vk does not look there; DeckyLS does this by itself when it starts or the panel is open. Two games with one title get profiles with different names, because lsfg-vk
 tells them apart by name when the file changes. Comments are not kept, so your
 original file is copied once to `conf.toml.bak-deckyls`.
 

@@ -30,7 +30,8 @@ Differences on purpose:
 - A non-Steam game's executable is one of its ids only when its profile already names it; 1.1.0 always added it. For a
   Steam game 1.1.0 ignored such a profile.
 - A new profile with the name of an earlier one gets its App ID in the name.
-- `global.dll` is written when Lossless Scaling is outside Steam's main library.
+- `global.dll` is written when Lossless Scaling is outside Steam's main library, also without a change in the panel.
+- The state of a game lsfg-vk may still join says `starting`.
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
 - A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
   them for someone else's.

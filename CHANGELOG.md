@@ -28,7 +28,9 @@ All notable changes to DeckyLS, newest first.
 
 **Games**
 
-- Frame generation works with Lossless Scaling on an SD card or in another Steam library: change any setting once.
+- Frame generation works with Lossless Scaling on an SD card or in another Steam library, also when it is moved there
+  after the games were set up.
+- The status of a game that is still starting says that lsfg-vk has yet to join it, instead of asking for a restart.
 - Two non-Steam games with executables of the same name no longer share their settings. Where they already do, turn
   them off and on again.
 - Two games with the same title no longer take each other's settings while they run.

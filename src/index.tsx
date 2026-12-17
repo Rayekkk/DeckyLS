@@ -40,7 +40,7 @@ interface State {
   allow_fp16: boolean;
   games: Entry[];
   game: {
-    appid: number; name: string; ids: string[]; running: boolean;
+    appid: number; name: string; ids: string[]; running: boolean; starting?: boolean;  // lsfg-vk may still join
     settings: Profile | null;
     attached: { profile: string; via: string } | null;
   } | null;
@@ -112,6 +112,7 @@ function status(game: NonNullable<State["game"]>): string {
   if (!s || s.multiplier === 1) return "Off.";
   if (game.attached?.profile === s.name) return `On: lsfg-vk is running in this game (found by ${game.attached.via}).`;
   if (game.attached) return `lsfg-vk uses the profile "${game.attached.profile}" for this game.`;
+  if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
   return "Restart the game to start frame generation. lsfg-vk joins a game when it starts; OpenGL games are not supported.";
 }
 
