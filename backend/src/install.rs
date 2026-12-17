@@ -463,6 +463,42 @@ mod tests {
         );
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn the_health_check_believes_only_a_good_answer() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = TempDir::new();
+        let cli = dir.join("lsfg-vk-cli");
+        let check = |script: &str| {
+            std::fs::write(&cli, script).unwrap();
+            std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let rt = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            rt.block_on(healthcheck(cli.to_str().unwrap()))
+        };
+        let version = "echo 'Installed lsfg-vk-layer version: 2.0.0'";
+        let good = check(&format!("#!/bin/sh\n{version}\necho 'We {HEALTHY}.'\n"));
+        assert_eq!(
+            (&good["ok"], &good["version"]),
+            (&true.into(), &"2.0.0".into())
+        );
+        let failed = check(&format!("#!/bin/sh\necho '{HEALTHY}'\nexit 1\n"));
+        assert_eq!(failed["ok"], false);
+        let problem = check("#!/bin/sh\necho 'Layer missing' >&2\n");
+        assert_eq!(
+            (&problem["ok"], &problem["text"]),
+            (&false.into(), &"Layer missing".into())
+        );
+        let text = check("#!/no/such/shell\n")["text"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        assert!(text.starts_with("lsfg-vk-cli could not run: "), "{text}");
+        assert!(!text.contains(&*dir.0.to_string_lossy()), "{text}");
+    }
+
     #[test]
     fn install_and_uninstall_touch_exactly_the_listed_files() {
         let dir = TempDir::new();
@@ -492,6 +528,7 @@ mod tests {
         paths.push(dir.join("folder").to_string_lossy().into_owned());
         let failed = uninstall(&paths);
         assert_eq!(failed.len(), 1);
+        assert!(failed[0].0.ends_with("folder"), "{failed:?}"); // not the one already gone
         assert!(dir.join("share/x").is_dir() && !dir.join("bin/a").exists());
     }
 

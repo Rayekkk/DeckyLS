@@ -354,6 +354,11 @@ mod tests {
         let rivals = Rivals::default();
         let own = plugins.0.join("DeckyLS");
         assert_eq!(rivals.find(&own), vec!["Decky LSFG-VK", "MAKO"]);
+        // kept while nothing is added or removed: Decky logs every file opened here
+        std::fs::write(plugins.0.join("c/plugin.json"), r#"{"name": "lsfg"}"#).unwrap();
         assert_eq!(rivals.find(&own), vec!["Decky LSFG-VK", "MAKO"]);
+        std::thread::sleep(std::time::Duration::from_millis(50)); // the clock of file times ticks slowly
+        std::fs::remove_dir_all(plugins.0.join("b")).unwrap();
+        assert_eq!(rivals.find(&own), vec!["Decky LSFG-VK", "lsfg"]);
     }
 }

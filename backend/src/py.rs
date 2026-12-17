@@ -67,4 +67,15 @@ mod tests {
         assert_eq!(toml_str(&t["a"]), "[1, 'x', 2.5]");
         assert_eq!(toml_str(&t["b"]), "True");
     }
+
+    /// A hand-written `allow_fp16` or profile name of any type.
+    #[test]
+    fn truth_of_conf_toml_values_is_pythons() {
+        let t: toml::Table = toml::from_str(
+            "no = ['', 0, 0.0, false, [], {}]\nyes = ['x', -1, 0.5, true, [0], {a = 0}]",
+        )
+        .unwrap();
+        assert!(t["no"].as_array().unwrap().iter().all(|v| !truthy(v)));
+        assert!(t["yes"].as_array().unwrap().iter().all(truthy));
+    }
 }
