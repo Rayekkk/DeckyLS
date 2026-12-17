@@ -376,6 +376,8 @@ impl Lsfg {
         let health = self.healthcheck().await;
         let (managed, managed_version) =
             self.manifest(|m| (!m.files.is_empty(), m.version.clone()));
+        let home_ls = self.home.clone();
+        let ls_status = dk::blocking(move || Ok(status::lossless_scaling(&home_ls))).await?;
         let mut state = json!({
             "version": self.version,
             "home": self.home.to_string_lossy(), // the panel shows a downloaded update's path as ~/…
@@ -385,7 +387,7 @@ impl Lsfg {
             "managed_version": managed_version,
             "busy": *self.busy.borrow(),
             "error": *self.error.borrow(),
-            "lossless_scaling": status::lossless_scaling(&self.home),
+            "lossless_scaling": ls_status,
             "rivals": self.rivals.find(&self.plugin_dir),
             "config_error": "",
             "games": [],
@@ -542,7 +544,9 @@ impl Lsfg {
     async fn install_steps(&self) -> Result<(), Error> {
         let archive = install::download().await?;
         *self.busy.borrow_mut() = "Installing lsfg-vk…".into();
-        self.place(&install::plan(&archive, &self.home.join(".local"))?)
+        let prefix = self.home.join(".local");
+        let planned = dk::blocking(move || install::plan(&archive, &prefix)).await?;
+        self.place(&planned)
     }
 
     /// Put the planned files in place of the ones installed before.
