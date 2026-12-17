@@ -29,6 +29,8 @@ All notable changes to DeckyLS, newest first.
 - A damaged Steam shortcuts file (for example one left full of zeros by a power cut) no longer stops the panel from
   loading; only the shortcuts in that file are left out.
 - Temporary files of a save cut short by a shutdown are removed at the next start.
+- The plugin works again after Decky crashed or was killed, without restarting the device, and a backend that stopped
+  says so at once: restart Decky.
 
 ## [1.1.0] - 2026-12-08
 

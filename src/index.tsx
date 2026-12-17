@@ -4,12 +4,13 @@
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import {
-  DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, Router, SliderField, staticClasses,
+  DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SliderField, staticClasses,
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useCallback, useEffect, useState } from "react";
 import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { Result } from "@rayek/deckykit/frontend/result";
+import { runningApp } from "@rayek/deckykit/frontend/steamInternals";
 import {
   ActionButton, colors, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, staleNote, statusPlaceholder,
 } from "@rayek/deckykit/frontend/ui";
@@ -92,7 +93,7 @@ const openInSteam = (open: () => void) => {
 };
 
 const runningGame = (): GameArgs => {
-  const app = Router.MainRunningApp;
+  const app = runningApp();
   return app ? [Number(app.appid), String(app.display_name ?? "")] : [0, ""];
 };
 
