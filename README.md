@@ -6,7 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Rayekkk/DeckyLS/total?label=downloads&style=flat-square&logoColor=white&color=15803D&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTkgMmg2djhoNWwtOCA4LTgtOGg1ek0zIDIwaDE4djJIM3oiLz48L3N2Zz4%3D)](https://github.com/Rayekkk/DeckyLS/releases)
 [![Last commit](https://img.shields.io/github/last-commit/Rayekkk/DeckyLS?label=last%20commit&style=flat-square&logoColor=white&logo=git&color=0969DA)](https://github.com/Rayekkk/DeckyLS/commits/main)
 [![License](https://img.shields.io/github/license/Rayekkk/DeckyLS?label=license&style=flat-square&logoColor=white&logo=opensourceinitiative&color=9A6700)](LICENSE)<br>
-[![Tested on](https://img.shields.io/badge/tested_on-Legion_Go_2_%7C_AYANEO_3-6E40C9?style=flat-square&logoColor=white)](#requirements)
+[![Tested on](https://img.shields.io/badge/tested_on-Legion_Go_2-6E40C9?style=flat-square&logoColor=white)](#requirements)
 [![SteamOS 3.9.5 or newer](https://img.shields.io/badge/SteamOS-3.9.5%2B-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
 
 **Lossless Scaling frame generation on SteamOS, for the game you are playing.** Open the Quick Access Menu, pick 2× and play. DeckyLS installs the official, unmodified lsfg-vk 2.0 and leaves your games' launch options alone.
@@ -46,8 +46,8 @@ Everything is in one panel in the Quick Access Menu, and the settings live in ls
 
 | Requirement | Details |
 |---|---|
-| **Device** | A SteamOS handheld. Tested on the **Legion Go 2**, **AYANEO 3** and **Legion Go S** |
-| **System** | SteamOS in Gaming Mode, tested on 3.9.5 |
+| **Device** | A SteamOS handheld. Tested on the **Legion Go 2** |
+| **System** | SteamOS in Gaming Mode, tested on 3.9.5 and 3.9.8 |
 | **Plugin loader** | [Decky Loader](https://decky.xyz) |
 | **Lossless Scaling** | Bought and installed from [Steam](https://store.steampowered.com/app/993090/Lossless_Scaling/) |
 | **Games** | Games that use Vulkan, which includes Proton games. OpenGL games and Flatpak apps do not work |
@@ -66,7 +66,7 @@ Not checked yet: non-Steam games, native Linux games that use Vulkan, and Linux 
 
 ✅ supported · ⚠️ beta, not tested there · ➖ not needed there · ❌ not supported yet
 
-¹ Tested on the Legion Go 2 and AYANEO 3 with SteamOS 3.9.5, and on the Legion Go S.
+¹ Tested on the Legion Go 2 with SteamOS 3.9.5 and 3.9.8.
 ² Listed in **Games**. lsfg-vk joined test shortcuts on the Legion Go 2; whole games are not tested yet.
 ³ lsfg-vk itself does not support OpenGL.
 

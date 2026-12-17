@@ -114,7 +114,7 @@ uninstall plus install, so the plugin never removes lsfg-vk on its own. Your gam
 
 ## What was tested
 
-Consoles: Legion Go 2 and AYANEO 3 on SteamOS 3.9.5, and Legion Go S on SteamOS. I tested DeckyLS in
+Console: Legion Go 2 on SteamOS 3.9.5. I tested DeckyLS in
 Gaming Mode with a range of Proton games, including Nine Sols and Katana ZERO: the install from the
 plugin, games started with and without a profile, live changes in a running game and the status the
 panel shows.
