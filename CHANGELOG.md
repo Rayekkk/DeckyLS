@@ -22,6 +22,7 @@ All notable changes to DeckyLS, newest first.
   still be updated and removed. Another version or build of lsfg-vk is still left alone.
 - While lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the whole log
   since the game started.
+- A change that could not be saved says so even when another change succeeds at the same moment.
 
 **Plugin**
 

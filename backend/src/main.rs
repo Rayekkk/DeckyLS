@@ -445,9 +445,8 @@ impl Lsfg {
     }
 
     /// The answer to a change: the new state, and the change's error when it failed.
-    async fn reply(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+    async fn reply(&self, appid: &Value, name: &Value, error: String) -> Result<Value, Error> {
         let state = self.state(appid, name).await?;
-        let error = self.error.borrow().clone();
         Ok(match error.is_empty() {
             true => ok(Some(state)),
             false => fail(error, Some(state)),
@@ -457,7 +456,7 @@ impl Lsfg {
     /// A change refused before it started: the reason stays in the panel (the boundary logs the refusal).
     async fn refuse(&self, why: &str, appid: &Value, name: &Value) -> Result<Value, Error> {
         *self.error.borrow_mut() = why.to_owned();
-        self.reply(appid, name).await
+        self.reply(appid, name, why.to_owned()).await
     }
 
     /// Apply change(data) to the config file; answers with the state for the running game (appid, name).
@@ -468,7 +467,7 @@ impl Lsfg {
         appid: &Value,
         name: &Value,
     ) -> Result<Value, Error> {
-        {
+        let err = {
             let _lock = self.lock.lock().await;
             let saved = config::load(&self.config_path).and_then(|mut data| {
                 change(&mut data);
@@ -487,12 +486,13 @@ impl Lsfg {
                     error!("saving the lsfg-vk config failed: {e}");
                 }
             }
-        }
-        self.reply(appid, name).await
+            self.error.borrow().clone()
+        };
+        self.reply(appid, name, err).await
     }
 
     async fn reset_config(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
-        {
+        let err = {
             let _lock = self.lock.lock().await;
             match config::reset(&self.config_path) {
                 Ok(backup) => {
@@ -509,8 +509,9 @@ impl Lsfg {
                     error!("resetting the lsfg-vk config failed: {e}");
                 }
             }
-        }
-        self.reply(appid, name).await
+            self.error.borrow().clone()
+        };
+        self.reply(appid, name, err).await
     }
 
     async fn install_lsfg(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
@@ -519,26 +520,33 @@ impl Lsfg {
         if !cli.is_empty() && self.manifest(|m| m.files.is_empty()) {
             let why =
                 "lsfg-vk is already installed by something else; DeckyLS uses that installation.";
-            return self.refuse(why, appid, name).await;
+            *self.error.borrow_mut() = why.to_owned();
+            drop(_lock);
+            return self.reply(appid, name, why.to_owned()).await;
         }
         *self.busy.borrow_mut() = "Downloading lsfg-vk…".into();
         self.error.borrow_mut().clear();
         let result = self.install_steps().await;
         self.busy.borrow_mut().clear();
         *self.health.borrow_mut() = None;
-        match result {
-            Ok(()) => {}
+        let err = match result {
+            Ok(()) => {
+                self.error.borrow_mut().clear();
+                String::new()
+            }
             Err(e) if e.is_os() || e.name() == install::INSTALL_ERROR => {
-                *self.error.borrow_mut() = match e.is_os() {
+                let msg = match e.is_os() {
                     true => format!("Could not install lsfg-vk: {}", e.shown()),
                     false => e.message().to_owned(),
                 };
+                *self.error.borrow_mut() = msg.clone();
                 error!("installing lsfg-vk failed: {e}");
+                msg
             }
             Err(e) => return Err(e),
-        }
+        };
         drop(_lock);
-        self.reply(appid, name).await
+        self.reply(appid, name, err).await
     }
 
     async fn install_steps(&self) -> Result<(), Error> {
@@ -588,7 +596,7 @@ impl Lsfg {
 
     /// Remove the lsfg-vk files DeckyLS installed. The config file stays: it is the user's settings.
     async fn remove_lsfg(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
-        {
+        let err = {
             let _lock = self.lock.lock().await;
             let files = self.manifest(|m| m.files.clone());
             let failed = install::uninstall(&files);
@@ -619,8 +627,9 @@ impl Lsfg {
                 error!("removing lsfg-vk failed: {e}");
             }
             *self.health.borrow_mut() = None;
-        }
-        self.reply(appid, name).await
+            self.error.borrow().clone()
+        };
+        self.reply(appid, name, err).await
     }
 }
 
@@ -903,6 +912,34 @@ pub(crate) mod tests {
         );
         assert_eq!(answer["state"]["games"][0]["settings"]["multiplier"], 3);
         assert_eq!(files_in(&dir.0), before);
+    }
+
+    #[test]
+    fn a_failed_save_says_so_though_another_change_succeeds_before_its_answer() {
+        let (_dir, lsfg, _plugin) = parts();
+        let change = |apply: fn(&mut toml::Table)| {
+            let lsfg = lsfg.clone();
+            async move {
+                let (appid, name) = (json!(0), json!(""));
+                lsfg.change(apply, String::new(), &appid, &name).await
+            }
+        };
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .build()
+            .unwrap();
+        fault::fail_after_bytes(0, fault::ENOSPC);
+        // the second change runs while the first one reads the state for its answer
+        let (failed, saved) = tokio::task::LocalSet::new().block_on(&rt, async {
+            let failed = tokio::task::spawn_local(change(|_| ()));
+            let saved = tokio::task::spawn_local(change(|_| fault::clear()));
+            (
+                failed.await.unwrap().unwrap(),
+                saved.await.unwrap().unwrap(),
+            )
+        });
+        assert_eq!(saved["ok"], true);
+        assert_eq!(*lsfg.error.borrow(), "");
+        assert_eq!(failed["ok"], false, "{failed}");
     }
 
     #[test]
