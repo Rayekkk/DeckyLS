@@ -6,7 +6,8 @@
 //!
 //! lsfg-vk is a Vulkan layer that picks its profile by Steam App ID or executable and reloads its config file in
 //! running games. So DeckyLS only installs lsfg-vk and edits that file: no launch options, no environment variables.
-//! Every answer and file is the one DeckyLS 1.x (Python) gave, so settings and the panel carry over.
+//! Answers and files are those of DeckyLS 1.x (Python), so settings and the panel carry over; the differences on
+//! purpose are in tests/diff/README.md.
 
 mod config;
 mod games;

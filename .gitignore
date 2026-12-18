@@ -18,7 +18,6 @@ build/
 
 # Plugin runtime
 settings.json
-tests/_settings/
 *.log
 
 # Editors

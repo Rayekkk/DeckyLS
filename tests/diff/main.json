@@ -4,9 +4,6 @@
  "programs": {
   "lsfg-vk-cli": {
    "stdout": "lsfg-vk-cli 2.0.0\nInstalled lsfg-vk-layer version: 2.0.0\nThe healthcheck did not find any issues.\n"
-  },
-  "journalctl": {
-   "stdout": "(lsfg-vk) [INFO]: Loading config\nother line\n(lsfg-vk) [INFO]: Using profile with name 'Game Ten' (identified via 10)\n"
   }
  },
  "ignore": [

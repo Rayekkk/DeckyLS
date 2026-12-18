@@ -83,7 +83,7 @@ pub fn load(path: &Path) -> Result<Table, Error> {
 fn read(bytes: &[u8]) -> Result<Table, Error> {
     let text =
         std::str::from_utf8(bytes).map_err(|e| unreadable(&dk::json::utf8_message(bytes, &e)))?;
-    // shortcut: the parser's own messages say the same as tomllib's in other words (accepted, 2f design §7 q. 10)
+    // shortcut: the parser's own messages say the same as tomllib's in other words
     let mut data = parse(text).map_err(|e| unreadable(&e))?;
     let version = data.get("version");
     let current = matches!(version, Some(Value::Integer(VERSION)))
@@ -274,7 +274,7 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Vec<(
     }
 }
 
-/// lsfg-vk's global `allow_fp16`.
+/// Set a key of lsfg-vk's `[global]` section.
 pub fn set_global(data: &mut Table, key: &str, value: Value) {
     if let Some(Value::Table(global)) = data.get_mut("global") {
         global.insert(key.into(), value);
