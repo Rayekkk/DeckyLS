@@ -506,6 +506,15 @@ mod tests {
         assert!(!text.contains(&*dir.0.to_string_lossy()), "{text}");
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_program_is_found_on_path_but_not_a_folder_or_a_missing_one() {
+        let sh = which("sh").unwrap();
+        assert!(sh.ends_with("/sh") && Path::new(&sh).is_file(), "{sh}");
+        assert_eq!(which("."), None); // every folder on PATH has it, and may be entered
+        assert_eq!(which("deckyls-no-such-program"), None);
+    }
+
     #[test]
     fn install_and_uninstall_touch_exactly_the_listed_files() {
         let dir = TempDir::new();
@@ -531,11 +540,13 @@ mod tests {
             .map(|p| p.to_string_lossy().into_owned())
             .collect();
         paths.push(dir.join("gone").to_string_lossy().into_owned());
-        std::fs::create_dir(dir.join("folder")).unwrap();
-        paths.push(dir.join("folder").to_string_lossy().into_owned());
-        let failed = uninstall(&paths);
-        assert_eq!(failed.len(), 1);
-        assert!(failed[0].0.ends_with("folder"), "{failed:?}"); // not the one already gone
+        let folders = ["folder", "other"].map(|name| {
+            std::fs::create_dir(dir.join(name)).unwrap();
+            dir.join(name).to_string_lossy().into_owned()
+        });
+        paths.extend(folders.clone());
+        let failed: Vec<String> = uninstall(&paths).into_iter().map(|(p, _)| p).collect();
+        assert_eq!(failed, folders); // not the one already gone
         assert!(dir.join("share/x").is_dir() && !dir.join("bin/a").exists());
     }
 
