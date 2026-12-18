@@ -203,7 +203,7 @@ npm run check          # all of the above
 ```
 
 Install the result through Decky's **Install Plugin from ZIP**. GitHub Actions runs the backend
-tests on Linux and Windows and checks the frontend and the built ZIP. Steam, Decky and the download
+tests on Linux and checks the frontend and the built ZIP. Steam, Decky and the download
 are mocked; game sessions still need testing on the handheld (`tools/device/`: `lscall.sh` calls the
 backend like the panel, `cdp.py` drives and screenshots the Steam UI).
 

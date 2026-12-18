@@ -31,7 +31,7 @@
 | **[All your games](docs/GUIDE.md#games)** | See every installed game, Steam and non-Steam, in one list, and turn one **On** before you start it |
 | **[Status](docs/GUIDE.md#the-running-game)** | See whether frame generation really runs in the game, and what to do when it does not |
 | **[No launch options](docs/GUIDE.md#how-it-works)** | Keep your games' launch options as they are, so other tools that use them keep working |
-| **[Compatibility options](docs/GUIDE.md#troubleshooting)** | Turn on **Force V-Sync**, **Keep the game's buffer count** or **Half precision (FP16)** for games that need them |
+| **[Compatibility options](docs/GUIDE.md#troubleshooting)** | For a game that has problems, turn on **Keep the game's buffer count** or turn off **Force V-Sync**. **Half precision (FP16)** is one switch for all games, on by default |
 | **[Conflict warning](docs/GUIDE.md#troubleshooting)** | See which other installed plugins also manage lsfg-vk |
 | **[Clean removal](docs/GUIDE.md#uninstalling)** | **Remove lsfg-vk** deletes exactly the files DeckyLS installed. Your own lsfg-vk profiles are kept |
 | **[Updates](docs/GUIDE.md#updates)** | Get new versions through **About → Check for updates**, and newer lsfg-vk with **Update lsfg-vk to …** |
