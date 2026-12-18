@@ -65,6 +65,7 @@ fn parse_error(text: &str, e: &toml::de::Error) -> String {
 }
 
 /// TOML text as tomllib reads it.
+// deliberate: no random-data test of its own; those of `read` reach it with the same text
 fn parse(text: &str) -> Result<Table, String> {
     toml::from_str::<Table>(text).map_err(|e| parse_error(text, &e))
 }
