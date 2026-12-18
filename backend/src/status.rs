@@ -18,7 +18,7 @@ use crate::py;
 const LS_DIR: &str = "Lossless Scaling";
 /// Only the "lsfg-vk" beta branch of Lossless Scaling has it.
 const LS_DLL: &str = "lsfg-vk.dll";
-/// /proc/<pid>/stat counts in USER_HZ, which Linux fixes at 100 for user space.
+/// `/proc/<pid>/stat` counts in USER_HZ, which Linux fixes at 100 for user space.
 const CLK_TCK: f64 = 100.0;
 
 static USING: LazyLock<Regex> = LazyLock::new(|| {
@@ -112,7 +112,7 @@ fn launched_exe(argv: &[&[u8]]) -> String {
     exe.rsplit('/').next().unwrap_or("").to_owned()
 }
 
-/// Process start time in epoch seconds (from /proc/<pid>/stat and the boot time), 0 when unknown.
+/// Process start time in epoch seconds (from `/proc/<pid>/stat` and the boot time), 0 when unknown.
 fn started(pid: &Path, proc: &Path) -> f64 {
     let ticks = std::fs::read(pid.join("stat")).ok().and_then(|stat| {
         let at = stat.iter().rposition(|b| *b == b')')?;
