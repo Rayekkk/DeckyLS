@@ -30,6 +30,7 @@ toml = { version = "0.9", default-features = false, features = ["std", "parse", 
 deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.4.0", version = "=0.4.0", features = ["testing"] }
 # xz archives for the tests of install.rs
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "encoder"] }
+proptest = { version = "1", default-features = false, features = ["std"] }
 
 [target.'cfg(unix)'.dependencies]
 nix = { version = "0.30", default-features = false, features = ["fs"] }

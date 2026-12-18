@@ -240,6 +240,9 @@ impl Rivals {
 
 #[cfg(test)]
 mod tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+
     use super::*;
     use crate::tests::TempDir;
 
@@ -360,5 +363,151 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50)); // the clock of file times ticks slowly
         std::fs::remove_dir_all(plugins.0.join("b")).unwrap();
         assert_eq!(rivals.find(&own), vec!["Decky LSFG-VK", "lsfg"]);
+    }
+
+    /// Not an .exe and not "--": an argument that says nothing about the game.
+    fn other_arg() -> impl Strategy<Value = Vec<u8>> {
+        vec(1u8.., 0..8).prop_filter("says nothing", |a| {
+            a != b"--" && !a.to_ascii_lowercase().ends_with(b".exe")
+        })
+    }
+
+    /// A process that is not the game: any bytes for its cmdline and stat, or neither file.
+    fn other_process() -> impl Strategy<Value = Option<(Vec<u8>, Vec<u8>)>> {
+        let cmdline = prop_oneof![
+            vec(any::<u8>(), 0..32),
+            vec(any::<u8>(), 0..32).prop_map(|b| [b"/x/reaper\0AppId=100\0".to_vec(), b].concat()),
+        ];
+        prop::option::of((cmdline, vec(any::<u8>(), 0..32)))
+    }
+
+    fn add_process(proc: &Path, pid: &str, files: Option<(Vec<u8>, Vec<u8>)>) {
+        let dir = proc.join(pid);
+        std::fs::create_dir_all(&dir).unwrap();
+        if let Some((cmdline, stat)) = files {
+            std::fs::write(dir.join("cmdline"), cmdline).unwrap();
+            std::fs::write(dir.join("stat"), stat).unwrap();
+        }
+    }
+
+    /// `/proc/<pid>/stat` of a process with this name and start.
+    fn stat_of(comm: &[u8], ticks: u64) -> Vec<u8> {
+        let fields = format!(") S{} {ticks} 20 0\n", " 1".repeat(18));
+        [b"12 (", comm, fields.as_bytes()].concat()
+    }
+
+    /// The folder of a plugin: any bytes Linux allows in a name.
+    fn plugin_folder(n: usize, tail: &[u8]) -> std::ffi::OsString {
+        #[cfg(unix)]
+        return std::os::unix::ffi::OsStringExt::from_vec(
+            [format!("{n}").as_bytes(), tail].concat(),
+        );
+        #[cfg(not(unix))]
+        return format!("{n}{}", tail.len()).into();
+    }
+
+    /// A plugin.json and the rival it names.
+    fn manifest() -> impl Strategy<Value = (Vec<u8>, Option<String>)> {
+        let rival = (any::<String>(), "(?i)lsfg|mako", any::<String>())
+            .prop_map(|(a, b, c)| format!("{a}{b}{c}"));
+        let named = |name: &str| json!({"name": name}).to_string().into_bytes();
+        prop_oneof![
+            rival.clone().prop_map(move |n| (named(&n), Some(n))),
+            (rival, any::<prop::sample::Index>()).prop_map(move |(n, cut)| {
+                let mut data = named(&n);
+                data.truncate(cut.index(data.len()));
+                (data, None)
+            }),
+            vec(any::<u8>(), 0..32).prop_map(|data| (data, None)),
+            (1usize..50_000).prop_map(|n| (b"{\"name\":".repeat(n), None)),
+            (1usize..50_000).prop_map(|n| (b"[".repeat(n), None)),
+        ]
+    }
+
+    proptest! {
+        #[test]
+        fn the_games_file_name_is_found_among_any_arguments(
+            before in vec(other_arg(), 0..4),
+            name in "[^\0/\\\\]{1,12}",
+            ext in "\\.(?i)exe",
+            after in vec(other_arg(), 0..4),
+        ) {
+            prop_assume!(name != "--" && !name.to_lowercase().ends_with(".exe"));
+            let found = |last: &[u8], path: &str| {
+                let mut argv: Vec<&[u8]> = vec![b"/x/reaper", b"AppId=10", b"--"];
+                argv.extend(before.iter().map(Vec::as_slice));
+                argv.extend([last, path.as_bytes()]);
+                argv.extend(after.iter().map(Vec::as_slice));
+                launched_exe(&argv)
+            };
+            prop_assert_eq!(found(b"--", &format!("/g/{name}")), name.clone());
+            prop_assert_eq!(found(b"run", &format!("Z:\\g\\{name}{ext}")), format!("{name}{ext}"));
+        }
+
+        #[test]
+        fn any_arguments_give_a_bare_file_name(cmdline in vec(any::<u8>(), 0..64)) {
+            let argv: Vec<&[u8]> = cmdline.split(|b| *b == 0).collect();
+            prop_assert!(!launched_exe(&argv).contains(['/', '\\']));
+        }
+
+        #[test]
+        fn the_profile_is_read_from_its_line_among_any_others(
+            before in vec("\\PC{0,24}|\\(lsfg-vk\\) \\[INFO\\]: Using profile with name '\\PC{0,8}", 0..4),
+            name in "[^\n]{0,16}|[' ()a-z]{0,16}",
+            via in "[0-9]{1,10}|[^\n']{1,12}",
+            after in vec("\\PC{0,24}|\\(lsfg-vk\\) \\[INFO\\]: Using profile with name '\\PC{0,8}", 0..4),
+        ) {
+            let line = |name: &str, via: &str| {
+                format!("(lsfg-vk) [INFO]: Using profile with name '{name}' (identified via {via})")
+            };
+            let lines = [vec![line("old", "1")], before, vec![line(&name, &via)], after].concat();
+            prop_assert_eq!(attached_profile(&lines), Some((name, via)));
+        }
+    }
+
+    proptest! {
+        // each case writes a few files
+        #![proptest_config(ProptestConfig::with_cases(48))]
+
+        #[test]
+        fn the_game_is_found_among_any_processes(
+            others in vec(other_process(), 0..4),
+            comm in vec(prop::sample::select(&b") (1a\xff"[..]), 0..16),
+            ticks in 0u64..1 << 40,
+            boot in 0u32..,
+            cut in any::<prop::sample::Index>(),
+        ) {
+            let proc = TempDir::new();
+            for (n, files) in others.into_iter().enumerate() {
+                add_process(&proc.0, &[8, 9, 11, 12][n].to_string(), files); // before and after the game
+            }
+            std::fs::write(proc.join("stat"), format!("cpu 1 2\nbtime {boot}\nprocesses 3\n")).unwrap();
+            let cmdline = b"/x/reaper\0AppId=10\0--\0/g/native\0";
+            let stat = stat_of(&comm, ticks);
+            add_process(&proc.0, "10", Some((cmdline.to_vec(), stat.clone())));
+            let started = f64::from(boot) + ticks as f64 / 100.0;
+            prop_assert_eq!(find_game("10", &proc.0), Some(Running { exe: "native".into(), started }));
+            // a stat cut short costs at most the start time
+            std::fs::write(proc.join("10/stat"), &stat[..cut.index(stat.len())]).unwrap();
+            prop_assert_eq!(find_game("10", &proc.0).unwrap().exe, "native");
+        }
+
+        #[test]
+        fn rivals_are_named_among_any_manifests(
+            plugins in vec((vec(any::<u8>(), 0..8), manifest()), 0..5),
+        ) {
+            let folder = TempDir::new();
+            let own = folder.join("DeckyLS");
+            std::fs::create_dir(&own).unwrap();
+            let mut rivals = vec![];
+            for (n, (tail, (data, rival))) in plugins.into_iter().enumerate() {
+                let tail: Vec<u8> = tail.into_iter().filter(|b| ![0, b'/'].contains(b)).collect();
+                let dir = folder.0.join(plugin_folder(n, &tail));
+                std::fs::create_dir(&dir).unwrap();
+                std::fs::write(dir.join("plugin.json"), data).unwrap();
+                rivals.extend(rival);
+            }
+            prop_assert_eq!(Rivals::default().find(&own), rivals);
+        }
     }
 }

@@ -416,6 +416,8 @@ pub fn save(path: &Path, data: &mut Table) -> Result<(), Error> {
 
 #[cfg(test)]
 mod tests {
+    use proptest::prelude::*;
+
     use super::*;
     use crate::tests::TempDir;
 
@@ -637,5 +639,109 @@ mod tests {
         assert!(dir.join("lsfg-vk/conf.toml.bak-deckyls").exists());
         let back = load(&path).unwrap();
         assert!(all(&back).any(is_placeholder) || all(&back).count() == 1);
+    }
+
+    /// Every value DeckyLS writes back.
+    fn writable() -> impl Strategy<Value = Value> {
+        let leaf = prop_oneof![
+            any::<bool>().prop_map(Value::Boolean),
+            any::<i64>().prop_map(Value::Integer),
+            any::<f64>()
+                .prop_filter("finite", |f| f.is_finite())
+                .prop_map(Value::Float),
+            any::<String>().prop_map(Value::String),
+            "[\\x00-\\x1f\\x7f\"'\\\\#😀]{0,6}".prop_map(Value::String),
+        ];
+        leaf.prop_recursive(3, 12, 4, |inner| {
+            prop::collection::vec(inner, 0..4).prop_map(Value::Array)
+        })
+    }
+
+    fn section() -> impl Strategy<Value = Table> {
+        let key = prop_oneof![
+            "[a-z_]{1,8}",
+            "\\PC{0,6}",
+            "[\\x00-\\x1f\\x7f\".\\]= ]{0,4}"
+        ];
+        prop::collection::vec((key, writable()), 0..4).prop_map(|all| all.into_iter().collect())
+    }
+
+    /// A usable conf.toml: keys and values of any kind DeckyLS writes back, one profile per game.
+    fn usable() -> impl Strategy<Value = Table> {
+        let profiles = prop::collection::vec((section(), any::<String>()), 1..4);
+        (section(), section(), profiles).prop_map(|(mut data, global, profiles)| {
+            let profiles = profiles.into_iter().enumerate().map(|(n, (mut p, name))| {
+                p.insert("name".into(), Value::String(name));
+                p.insert("active_in".into(), Value::String(n.to_string()));
+                Value::Table(p)
+            });
+            data.insert("version".into(), Value::Integer(VERSION));
+            data.insert("global".into(), Value::Table(global));
+            data.insert("profile".into(), Value::Array(profiles.collect()));
+            data
+        })
+    }
+
+    /// Any content is read or refused with the error the panel offers Reset config file for.
+    fn read_or_refused(bytes: &[u8]) -> Result<(), TestCaseError> {
+        if let Err(e) = read(bytes) {
+            prop_assert_eq!(e.name(), CONFIG_ERROR);
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn what_is_written_reads_back_the_same(data in usable()) {
+            let text = dumps(&data).unwrap();
+            let back = read(text.as_bytes()).unwrap();
+            prop_assert_eq!(&back, &data);
+            prop_assert_eq!(dumps(&back).unwrap(), text); // the order too
+        }
+
+        #[test]
+        fn a_changed_game_leaves_the_rest_of_the_file_as_it_was(data in usable(), name in any::<String>()) {
+            let mut changed = read(dumps(&data).unwrap().as_bytes()).unwrap();
+            let multiplier = vec![("multiplier".to_owned(), Value::Integer(2))];
+            set_profile(&mut changed, &name, &ids(&["new"]), multiplier);
+            let mut back = read(dumps(&changed).unwrap().as_bytes()).unwrap();
+            let added = profiles_mut(&mut back).pop().unwrap();
+            prop_assert_eq!(&added["multiplier"], &Value::Integer(2));
+            prop_assert_eq!(back, data);
+        }
+
+        #[test]
+        fn any_bytes_are_read_or_refused(bytes in prop::collection::vec(any::<u8>(), 0..128)) {
+            read_or_refused(&bytes)?;
+        }
+
+        #[test]
+        fn toml_like_text_is_read_or_refused(
+            text in "(version = 2\n)?(\\[\\[profile\\]\\]\n|\\[global\\]\n|[a-z\"é.]{1,3} ?= ?|[\\[\\]{},'\"\\\\#é😀\r\n0-9.eT:+-]{1,4}){0,12}",
+        ) {
+            read_or_refused(text.as_bytes())?;
+        }
+
+        #[test]
+        fn a_cut_file_is_read_or_refused(data in usable(), cut in any::<prop::sample::Index>()) {
+            let text = dumps(&data).unwrap();
+            read_or_refused(&text.as_bytes()[..cut.index(text.len())])?;
+        }
+    }
+
+    #[test]
+    fn values_nested_too_deep_are_refused() {
+        let deep = 100_000;
+        for text in [
+            format!("version = 2\nx = {}", "[".repeat(deep)),
+            format!("version = 2\nx = {}{}", "[".repeat(deep), "]".repeat(deep)),
+            format!("version = 2\nx = {}", "{a = ".repeat(deep)),
+            format!("version = 2\n{}a = 1\n", "a.".repeat(deep)),
+            format!("version = 2\n[{}a]\n", "a.".repeat(deep)),
+        ] {
+            assert_eq!(read(text.as_bytes()).unwrap_err().name(), CONFIG_ERROR);
+        }
     }
 }

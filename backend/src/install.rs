@@ -381,6 +381,10 @@ pub async fn healthcheck(cli: &str) -> Value {
 
 #[cfg(test)]
 mod tests {
+    use proptest::collection::vec;
+    use proptest::prelude::*;
+    use proptest::sample::{Index, select};
+
     use super::*;
     use crate::tests::TempDir;
 
@@ -398,11 +402,14 @@ mod tests {
             header.set_cksum();
             builder.append(&header, *content).unwrap();
         }
-        let tar = builder.into_inner().unwrap();
+        xz(&builder.into_inner().unwrap())
+    }
+
+    fn xz(data: &[u8]) -> Vec<u8> {
         let mut out = vec![];
-        let mut writer =
-            lzma_rust2::XzWriter::new(&mut out, lzma_rust2::XzOptions::default()).unwrap();
-        std::io::Write::write_all(&mut writer, &tar).unwrap();
+        let options = lzma_rust2::XzOptions::with_preset(0); // the fastest
+        let mut writer = lzma_rust2::XzWriter::new(&mut out, options).unwrap();
+        std::io::Write::write_all(&mut writer, data).unwrap();
         writer.finish().unwrap();
         out
     }
@@ -560,5 +567,100 @@ mod tests {
             damaged.problem
         );
         assert!(damaged.files.is_empty());
+    }
+
+    /// A path in the archive: anything from a good one to one that climbs out of ~/.local.
+    fn any_path() -> impl Strategy<Value = String> {
+        let part = select(&["bin", "lib", "share", "etc", "..", ".", "", "é", "..x"][..]);
+        let top = select(&["bin/", "./lib/", "share/", "/", ""][..]);
+        (top, vec(part, 0..6)).prop_map(|(top, parts)| format!("{top}{}", parts.join("/")))
+    }
+
+    /// Files an lsfg-vk release could have: each with its own path under bin, lib or share.
+    fn good_files() -> impl Strategy<Value = Vec<(String, Vec<u8>)>> {
+        let path = (select(TOP_DIRS), "[a-zé😀 .-]{0,8}");
+        vec((path, vec(any::<u8>(), 0..600)), 1..4).prop_map(|files| {
+            let named = files.into_iter().enumerate();
+            named
+                .map(|(n, ((top, name), content))| (format!("{top}/{n}/{name}x"), content))
+                .collect()
+        })
+    }
+
+    fn files_archive(files: &[(String, Vec<u8>)]) -> Vec<u8> {
+        let entries: Vec<_> = files
+            .iter()
+            .map(|(name, content)| (name.as_str(), b'0', content.as_slice()))
+            .collect();
+        archive(&entries)
+    }
+
+    /// Any archive gives files under bin, lib or share of the prefix, or a refusal the panel can show.
+    fn planned_or_refused(data: &[u8]) -> Result<(), TestCaseError> {
+        let prefix = Path::new("/home/deck/.local");
+        match plan(data, prefix) {
+            Ok(files) => {
+                prop_assert!(!files.is_empty());
+                for (path, _, _) in files {
+                    let inside = path.strip_prefix(prefix).unwrap();
+                    let normal = |c| matches!(c, std::path::Component::Normal(_));
+                    prop_assert!(inside.components().all(normal), "{path:?}");
+                    prop_assert!(
+                        TOP_DIRS.iter().any(|top| inside.starts_with(top)),
+                        "{path:?}"
+                    );
+                }
+            }
+            Err(e) => prop_assert_eq!(e.name(), INSTALL_ERROR),
+        }
+        Ok(())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(128))]
+
+        #[test]
+        fn every_file_of_an_archive_is_planned_unless_one_is_outside(
+            mut files in good_files(),
+            at in any::<Index>(),
+            outside in "(/|\\.\\./|etc/|bin/\\.\\./\\.\\./)[a-z]{1,8}",
+        ) {
+            let prefix = Path::new("/p");
+            let wanted: Vec<Planned> = files.iter().map(|(n, c)| (prefix.join(n), c.clone(), 0o777)).collect();
+            prop_assert_eq!(plan(&files_archive(&files), prefix).unwrap(), wanted);
+            files.insert(at.index(files.len() + 1), (outside, vec![]));
+            prop_assert!(plan(&files_archive(&files), prefix).is_err());
+        }
+
+        #[test]
+        fn no_entry_lands_outside_the_prefix(
+            // the kinds: files, links, devices, folders, and headers that describe the next entry
+            entries in vec((any_path(), select(&b"\x000123567SLKxgZ"[..]), any_path()), 1..5),
+        ) {
+            let entries: Vec<_> = entries.iter().map(|(n, kind, c)| (n.as_str(), *kind, c.as_bytes())).collect();
+            planned_or_refused(&archive(&entries))?;
+        }
+
+        #[test]
+        fn any_bytes_are_refused(data in vec(any::<u8>(), 0..1200)) {
+            prop_assert!(plan(&data, Path::new("/p")).is_err());
+            prop_assert!(plan(&xz(&data), Path::new("/p")).is_err());
+        }
+
+        #[test]
+        fn a_cut_archive_is_refused(files in good_files(), cut in any::<Index>()) {
+            let data = files_archive(&files);
+            prop_assert!(plan(&data[..cut.index(data.len())], Path::new("/p")).is_err());
+        }
+
+        #[test]
+        fn a_damaged_tar_is_planned_or_refused(files in good_files(), at in any::<Index>(), byte in any::<u8>()) {
+            let mut tar = vec![];
+            lzma_rust2::XzReader::new(files_archive(&files).as_slice(), false).read_to_end(&mut tar).unwrap();
+            let at = at.index(tar.len());
+            planned_or_refused(&xz(&tar[..at]))?;
+            tar[at] = byte;
+            planned_or_refused(&xz(&tar))?;
+        }
     }
 }
