@@ -13,8 +13,6 @@ use std::time::{Duration, SystemTime};
 use regex::Regex;
 use serde_json::{Value, json};
 
-use crate::py;
-
 const LS_DIR: &str = "Lossless Scaling";
 /// Only the "lsfg-vk" beta branch of Lossless Scaling has it.
 const LS_DLL: &str = "lsfg-vk.dll";
@@ -161,8 +159,9 @@ pub async fn journal_since(since: f64) -> Option<Vec<String>> {
         .ok()
         .filter(|output| output.returncode == 0)?;
     Some(
-        py::splitlines(&output.stdout_text())
-            .into_iter()
+        output
+            .stdout_text()
+            .lines()
             .filter(|l| l.contains("(lsfg-vk)"))
             .map(str::to_owned)
             .collect(),

@@ -12,8 +12,8 @@
 mod config;
 mod games;
 mod install;
-mod py;
 mod status;
+mod text;
 
 use std::cell::RefCell;
 use std::collections::HashSet;
@@ -199,7 +199,7 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
         let ids = config::profile_ids(profile);
         if !ids.is_empty() && !matched.contains(&index) && !config::is_placeholder(profile) {
             let name = match profile.get("name") {
-                Some(name) if py::truthy(name) => py::toml_str(name),
+                Some(name) if text::toml_truthy(name) => text::toml_text(name),
                 _ => ids[0].clone(),
             };
             entries.push(json!({"appid": 0, "name": name, "ids": ids, "settings": view(profile)}));
@@ -446,7 +446,7 @@ impl Lsfg {
         let fp16 = data
             .as_ref()
             .and_then(|d| d.get("global")?.get("allow_fp16"))
-            .is_none_or(py::truthy);
+            .is_none_or(text::toml_truthy);
         state["allow_fp16"] = json!(fp16);
         state["games"] = json!(library(&self.games.get(&self.home).await?, data.as_ref()));
         if let Some(key) = running_game(appid) {
@@ -480,7 +480,7 @@ impl Lsfg {
                 wanted && attached.is_none() && (0.0..JOIN_TIME).contains(&(now() - started));
             state["game"] = json!({
                 "appid": appid,
-                "name": py::head(&py::str_of(name), 128).to_owned(),
+                "name": text::json_text(name).chars().take(128).collect::<String>(),
                 "ids": ids,
                 "running": running.is_some(),
                 "settings": profile.map_or(Value::Null, view),
@@ -728,17 +728,17 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                         let why = if many { TOO_MANY } else { INVALID };
                         return s.refuse(why, &appid, &game).await;
                     };
-                    let shown = py::head(py::strip(name), 128);
+                    let shown: String = name.trim().chars().take(128).collect();
                     let name = if shown.is_empty() {
                         ids[0].clone()
                     } else {
-                        shown.to_owned()
+                        shown
                     };
                     let what = format!(
                         "profile {}: {}",
-                        py::str_of(&json!(ids)),
+                        text::json_text(&json!(ids)),
                         // the values written, as Python logged them (flow_scale rounded)
-                        py::str_of(&Value::Object(
+                        text::json_text(&Value::Object(
                             clean.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()
                         ))
                     );
@@ -782,7 +782,7 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
                     let Some(ids) = valid_ids(&ids) else {
                         return s.refuse(INVALID, &appid, &game).await;
                     };
-                    let what = format!("profile {}: removed", py::str_of(&json!(ids)));
+                    let what = format!("profile {}: removed", text::json_text(&json!(ids)));
                     s.change(|data| config::remove_ids(data, &ids), what, &appid, &game)
                         .await
                 }
@@ -823,7 +823,8 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
             &[],
             move |[expected]| {
                 let s = s9.clone();
-                async move { Ok(s.updates.download(&py::str_of(&expected)).await) }
+                let expected = expected.as_str().unwrap_or_default().to_owned();
+                async move { Ok(s.updates.download(&expected).await) }
             },
         )
         .on_main(move || async move {

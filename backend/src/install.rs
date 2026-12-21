@@ -18,8 +18,6 @@ use dk::fs::{
 use dk::{Error, json};
 use serde_json::Value;
 
-use crate::py;
-
 pub const LSFG_VERSION: &str = "2.0.0";
 const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz";
 /// The download and any redirect stay on the author's build server.
@@ -368,11 +366,11 @@ pub async fn healthcheck(cli: &str) -> Value {
         }
     };
     let text = output.stdout_text() + &output.stderr_text();
-    let text = py::strip(&text);
+    let text = text.trim();
     let mut version = "";
-    for line in py::splitlines(text) {
+    for line in text.lines() {
         if let Some(rest) = line.strip_prefix("Installed lsfg-vk-layer version:") {
-            version = py::strip(rest);
+            version = rest.trim();
         }
     }
     let ok = output.returncode == 0 && text.contains(HEALTHY);

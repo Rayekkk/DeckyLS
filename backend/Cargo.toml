@@ -17,7 +17,7 @@ license = "GPL-3.0-or-later"
 publish = false
 
 [dependencies]
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.4.0", version = "=0.4.0", features = ["steam", "update"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.5.0", version = "=0.5.0", features = ["steam", "update"] }
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
 serde_json = { version = "1", features = ["preserve_order"] }
@@ -27,7 +27,7 @@ toml = { version = "0.9", default-features = false, features = ["std", "parse", 
 
 [dev-dependencies]
 # dk::fs::fault and dk::steam::fake
-deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.4.0", version = "=0.4.0", features = ["testing"] }
+deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", tag = "v0.5.0", version = "=0.5.0", features = ["testing"] }
 # xz archives for the tests of install.rs
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz", "encoder"] }
 proptest = { version = "1", default-features = false, features = ["std"] }

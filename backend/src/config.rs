@@ -15,8 +15,6 @@ use dk::Error;
 use dk::fs::{Content, WriteOptions, write_atomic};
 use toml::{Table, Value};
 
-use crate::py;
-
 pub const VERSION: i64 = 2;
 /// How errors name the file: never its full path, which has the user's name.
 pub const SHOWN: &str = "~/.config/lsfg-vk/conf.toml";
@@ -90,7 +88,7 @@ fn read(bytes: &[u8]) -> Result<Table, Error> {
     let current = matches!(version, Some(Value::Integer(VERSION)))
         || matches!(version, Some(Value::Float(f)) if *f == VERSION as f64);
     if !current {
-        let shown = version.map_or_else(|| "None".to_owned(), py::toml_repr);
+        let shown = version.map_or_else(|| "None".to_owned(), crate::text::toml_repr);
         return Err(config_error(format!(
             "{SHOWN} is not an lsfg-vk 2 configuration (version = {shown}), for example one left by an older \
              plugin. {RESET_HINT}"
@@ -333,7 +331,7 @@ fn value(v: &Value) -> Result<String, Error> {
     Ok(match v {
         Value::Boolean(b) => b.to_string(),
         Value::Integer(i) => i.to_string(),
-        Value::Float(f) if f.is_finite() => dk::json::float_repr(*f),
+        Value::Float(f) if f.is_finite() => crate::text::float_text(*f),
         // JSON string escapes are valid TOML basic-string escapes; TOML also forbids a raw DEL, which JSON keeps.
         Value::String(s) => {
             dk::json::dumps(&serde_json::Value::String(s.clone()), None).replace('\x7f', "\\u007f")
