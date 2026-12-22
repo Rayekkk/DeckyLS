@@ -28,11 +28,11 @@ function panel(runningApp, { keep = [], ui = {} } = {}) {
 }
 
 const base = {
-  version: '0.1.0', home: '/home/deck', pinned: '2.0.0', lsfg: { ok: true, text: '', version: '2.0.0' }, managed: true,
-  managed_version: '2.0.0', busy: '', error: '', lossless_scaling: { installed: true, dll: '/ls/lsfg-vk.dll' },
-  rivals: [], config_error: '', allow_fp16: true, games: [], game: null,
+  version: '0.1.0', home: '/home/deck', pinned: '2.1.0', lsfg: { ok: true, text: '', version: '2.1.0' }, managed: true,
+  managed_version: '2.1.0', busy: '', error: '', lossless_scaling: { installed: true, dll: '/ls/lsfg-vk.dll' },
+  rivals: [], config_error: '', allow_fp16: true, new_keys: true, lsfg4: true, games: [], game: null,
 };
-const Q = { override_present_mode: true, preserve_swapchain_image_count: false };
+const Q = { override_present_mode: true, preserve_swapchain_image_count: false, model: 'lsfg-3.1', hdr: 'off' };
 const game = (settings = null, attached = null) => ({ ...base, game: {
   appid: 1809540, name: 'Nine Sols', ids: ['1809540'], running: true, settings, attached } });
 
@@ -185,13 +185,57 @@ test('frontend panel', async () => {
     h.fire();
     await settle();
     assert.deepEqual(h.calls.find(c => c.name === 'set_profile').args, [['1809540'], 'Nine Sols',
-      { multiplier: 2, flow_scale: 0.8, performance_mode: false, override_present_mode: true,
-        preserve_swapchain_image_count: true }, 1809540, 'Nine Sols'], 'only the changed key differs; no name or ids inside');
+      { multiplier: 2, flow_scale: 0.8, performance_mode: false, ...Q, preserve_swapchain_image_count: true }, 1809540, 'Nine Sols'], 'only the changed key differs; no name or ids inside');
     h.respond('set_profile', game(on));
     await settle();
     find(h.render(), 'ToggleField', 'Half precision (FP16)').props.onChange(false);
     await settle();
     assert.deepEqual(h.calls.find(c => c.name === 'set_fp16').args, [false, 1809540, 'Nine Sols']);
+  }
+
+  // Model and HDR, for an lsfg-vk that has them. LSFG 4.0 is offered only when Lossless Scaling has it, and performance
+  // mode, which it does not have, keeps its value.
+  {
+    const on = { name: 'Nine Sols', ids: ['1809540'], multiplier: 3, flow_scale: 1, performance_mode: true, ...Q };
+    const shown = async (settings, state) => {
+      const h = panel({ appid: 1809540, display_name: 'Nine Sols' });
+      h.render();
+      await settle();
+      h.respond('get_state', { ...game({ ...on, ...settings }), ...state });
+      await settle();
+      const tree = h.render();
+      return { h, model: find(tree, 'DropdownItem', 'Model')?.props, hdr: find(tree, 'DropdownItem', 'HDR')?.props,
+        performance: find(tree, 'ToggleField', 'Performance mode').props };
+    };
+    const labels = props => Array.from(props.rgOptions, o => o.label);
+    const off = props => !!props.disabled;
+
+    let { h, model, hdr, performance } = await shown();
+    assert.deepEqual([labels(model), model.selectedOption, off(model)], [['LSFG 3.1', 'LSFG 4.0'], 'lsfg-3.1', false]);
+    assert.deepEqual([labels(hdr), hdr.selectedOption], [['Off', 'scRGB', 'HDR10'], 'off']);
+    model.onChange({ data: 'lsfg-4.0' });
+    performance = find(h.render(), 'ToggleField', 'Performance mode').props;
+    assert.deepEqual([off(performance), performance.checked], [true, true], 'off limits at once, its value kept');
+    assert.match(performance.description, /no performance mode/);
+    find(h.render(), 'DropdownItem', 'HDR').props.onChange({ data: 'hdr10' });
+    h.fire();
+    await settle();
+    h.respond('set_profile', game({ ...on, model: 'lsfg-4.0' }));  // one write at a time
+    await settle();
+    assert.deepEqual(h.calls.findLast(c => c.name === 'set_profile').args[2],
+      { multiplier: 3, flow_scale: 1, performance_mode: true, ...Q, model: 'lsfg-4.0', hdr: 'hdr10' });
+
+    ({ model, performance } = await shown({}, { lsfg4: false }));
+    assert.deepEqual([off(model), off(performance)], [true, false]);
+    assert.match(model.description, /^LSFG 4\.0 is not in your Lossless Scaling files\. In Steam, .*Betas/);
+    ({ model, performance } = await shown({ model: 'lsfg-4.0' }, { lsfg4: false }));
+    assert.deepEqual([off(model), off(performance)], [false, false], 'the game runs on 3.1, which can also be chosen');
+    assert.match(model.description, /^This game uses LSFG 3\.1 for now: LSFG 4\.0 is not in/);
+
+    ({ hdr } = await shown({ hdr: 'custom' }));
+    assert.deepEqual([labels(hdr).at(-1), hdr.selectedOption], ['Custom', 'custom']);
+    ({ model, hdr } = await shown({}, { new_keys: false, lsfg4: false }));
+    assert.deepEqual([model, hdr], [undefined, undefined], 'lsfg-vk 2.0 has neither');
   }
 
   // Games list: collapsed at first; expanded it is alphabetical without the running game. A switch turned on
@@ -252,7 +296,7 @@ test('frontend panel', async () => {
     tree = h.render();
     assert.equal(find(tree, 'ToggleField', 'Genshin').props.disabled, true, 'nothing to change until lsfg-vk is installed');
     const install = all(tree).find(n => n.type === 'ButtonItem');
-    assert.equal(install.props.children, 'Install lsfg-vk 2.0.0');
+    assert.equal(install.props.children, 'Install lsfg-vk 2.1.0');
     assert.ok(all(tree).some(n => n.type?.name === 'Note' && String(n.props.children).includes('Betas')), 'wrong Steam branch is explained');
     all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Open Lossless Scaling in the library').props.onClick();
     assert.deepEqual(h.steam, ['close menus', 'navigate /library/app/993090'], 'to its page, where Properties → Betas is');
@@ -334,7 +378,7 @@ test('frontend panel', async () => {
     h.respond('get_state', base);
     await settle();
     const tree = h.render();
-    assert.equal(find(tree, 'Field', 'Version 2.0.0').props.description, 'Healthy.', 'lsfg-vk stays on the main page');
+    assert.equal(find(tree, 'Field', 'Version 2.1.0').props.description, 'Healthy.', 'lsfg-vk stays on the main page');
     all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Remove lsfg-vk').props.onClick();
     assert.ok(!h.calls.some(c => c.name === 'remove_lsfg'), 'nothing removed before the answer');
     const [modal] = modals;
@@ -453,7 +497,7 @@ test('frontend panel', async () => {
     const on = { name: 'Nine Sols', ids: ['1809540'], multiplier: 2, flow_scale: 1, performance_mode: true, ...Q };
     let { tree } = await shown(game(on, { profile: 'Theirs', via: 'executable' }));
     assert.equal(find(tree, 'Field', 'Status').props.description, 'lsfg-vk uses the profile "Theirs" for this game.');
-    assert.equal(button(tree, 'Update lsfg-vk to 2.0.0'), undefined, 'the pinned version is installed');
+    assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined, 'the pinned version is installed');
 
     ({ tree } = await shown({ ...base, rivals: ['decky-lsfg-vk', 'MAKO'] }));
     assert.ok(all(tree).some(n => n.type?.name === 'Note' && /decky-lsfg-vk, MAKO.*only one/.test(text(n.props.children))));
@@ -462,13 +506,22 @@ test('frontend panel', async () => {
     ({ tree } = await shown({ ...base, managed: false, managed_version: '', lsfg: { ok: false, text: 'Layer missing.', version: '2.0.1' } }));
     assert.equal(find(tree, 'Field', 'Version 2.0.1').props.description, 'Installed by something else. Layer missing.');
     assert.equal(button(tree, 'Remove lsfg-vk'), undefined);
-    assert.equal(button(tree, 'Update lsfg-vk to 2.0.0'), undefined);
+    assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined);
 
     const old = await shown({ ...base, managed_version: '1.9.0' });
-    button(old.tree, 'Update lsfg-vk to 2.0.0').props.onClick();
+    button(old.tree, 'Update lsfg-vk to 2.1.0').props.onClick();
     await settle();
     assert.ok(old.h.calls.some(c => c.name === 'install_lsfg'));
     assert.equal(button(old.h.render(), 'Remove lsfg-vk').props.disabled, true, 'not while it is being installed');
+    ({ tree } = await shown({ ...game(on), managed_version: '2.0.0' }));
+    const update = button(tree, 'Update lsfg-vk to 2.1.0').props;
+    assert.deepEqual([update.disabled, update.description], [true, 'Close the game first.']);
+    // an older release unpacked over DeckyLS's, and a version lsfg-vk itself could not tell
+    ({ tree } = await shown({ ...base, lsfg: { ok: true, text: '', version: '2.0.0' } }));
+    assert.ok(button(tree, 'Update lsfg-vk to 2.1.0'));
+    ({ tree } = await shown({ ...base, lsfg: { ok: true, text: '', version: '' } }));
+    assert.ok(find(tree, 'Field', 'Version 2.1.0'));
+    assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined);
 
     // nothing can be saved into a config file that cannot be used
     ({ tree } = await shown({ ...game(on), config_error: 'Unreadable.' }));

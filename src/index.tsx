@@ -16,10 +16,12 @@ import {
 } from "@rayek/deckykit/frontend/ui";
 import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
 
-// lsfg-vk profile keys, exactly as the backend accepts them.
+// A game's settings, exactly as the backend accepts them: lsfg-vk's profile keys, and HDR for its two color keys
+// ("custom": any other pair, written by hand).
 interface Settings {
   multiplier: number; flow_scale: number; performance_mode: boolean;
   override_present_mode: boolean; preserve_swapchain_image_count: boolean;
+  model: "lsfg-3.1" | "lsfg-4.0"; hdr: "off" | "scrgb" | "hdr10" | "custom";
 }
 interface Profile extends Settings { name: string; ids: string[] }
 // An installed game (appid 0: a profile that matches no installed game); settings null = never set up.
@@ -38,6 +40,8 @@ interface State {
   rivals: string[];
   config_error: string;
   allow_fp16: boolean;
+  new_keys: boolean;  // the installed lsfg-vk (2.1 or newer) has the model and HDR settings
+  lsfg4: boolean;  // and Lossless Scaling's files have LSFG 4.0
   games: Entry[];
   game: {
     appid: number; name: string; ids: string[]; running: boolean; starting?: boolean;  // lsfg-vk may still join
@@ -58,16 +62,21 @@ const resetConfig = callable<GameArgs, Result<State>>("reset_config");
 const checkUpdates = callable<[], UpdateCheck>("check_for_updates");
 const performUpdate = callable<[string], UpdateDownload>("perform_update");
 
-// A new game's settings: lsfg-vk's own defaults, except performance mode, which suits handheld GPUs.
+// A new game's settings: lsfg-vk's own defaults, except performance mode, which suits handheld GPUs, and the model that
+// has it.
 const DEFAULTS: Settings = {
   multiplier: 2, flow_scale: 1.0, performance_mode: true, override_present_mode: true,
-  preserve_swapchain_image_count: false,
+  preserve_swapchain_image_count: false, model: "lsfg-3.1", hdr: "off",
 };
 const pick = (s: Settings): Settings => ({
   multiplier: s.multiplier, flow_scale: s.flow_scale, performance_mode: s.performance_mode,
   override_present_mode: s.override_present_mode, preserve_swapchain_image_count: s.preserve_swapchain_image_count,
+  model: s.model, hdr: s.hdr,
 });
 const MULTIPLIERS = [{ data: 1, label: "Off" }, ...[2, 3, 4, 5, 6, 7, 8].map(m => ({ data: m, label: `${m}×` }))];
+const MODELS = [{ data: "lsfg-3.1", label: "LSFG 3.1" }, { data: "lsfg-4.0", label: "LSFG 4.0" }];
+const HDR = [{ data: "off", label: "Off" }, { data: "scrgb", label: "scRGB" }, { data: "hdr10", label: "HDR10" }];
+const GET_FILES = "In Steam, open Lossless Scaling → Properties → Betas and choose \"lsfg-vk\", then let it update.";
 const SAVE_DELAY_MS = 400; // the slider reports every step; lsfg-vk reloads the game's config on every write
 const REFRESH_MS = 5000;
 // Alphabetical as people read it in the Steam client's language: case and accents do not split the list.
@@ -114,6 +123,11 @@ function status(game: NonNullable<State["game"]>): string {
   if (game.attached) return `lsfg-vk uses the profile "${game.attached.profile}" for this game.`;
   if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
   return "Restart the game to start frame generation. lsfg-vk joins a game when it starts; OpenGL games are not supported.";
+}
+
+function modelHelp(s: Settings, lsfg4: boolean): string {
+  if (lsfg4) return "LSFG 4.0 needs less GPU time than 3.1 at 3× and 4×, and more at 2×. LSFG 3.1 with performance mode needs the least.";
+  return `${s.model === "lsfg-4.0" ? "This game uses LSFG 3.1 for now: LSFG 4.0 is" : "LSFG 4.0 is"} not in your Lossless Scaling files. ${GET_FILES}`;
 }
 
 const ABOUT_ICON = <><circle cx="12" cy="12" r="9" /><path d="M12 11v6m0-10h.01" /></>;
@@ -242,7 +256,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
           )}
           {ls.installed && !ls.dll && (
             <>
-              <Note tone="warning">In Steam, open Lossless Scaling → Properties → Betas and choose "lsfg-vk", then let it update.</Note>
+              <Note tone="warning">{GET_FILES}</Note>
               <PanelSectionRow>
                 <ActionButton description="Then press the gear icon → Properties → Betas."
                   onClick={() => openInSteam(() => Navigation.Navigate(`/library/app/${LOSSLESS_SCALING}`))}>
@@ -281,6 +295,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
           const s = saved ?? DEFAULTS;
           const on = !!saved && s.multiplier > 1;
           const disabled = !installed || !!state.config_error;
+          const lsfg4 = state.lsfg4 && s.model === "lsfg-4.0";  // what the game really runs with
           return (
             <>
               <PanelSectionRow>
@@ -297,11 +312,27 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                       description="Lower is faster, higher tracks motion better."
                       onChange={v => save(profile, { ...s, flow_scale: v / 100 }, SAVE_DELAY_MS)} />
                   </PanelSectionRow>
+                  {state.new_keys && (
+                    <PanelSectionRow>
+                      <DropdownItem label="Model" disabled={disabled || (!state.lsfg4 && s.model === "lsfg-3.1")}
+                        rgOptions={MODELS} selectedOption={s.model} description={modelHelp(s, state.lsfg4)}
+                        onChange={o => save(profile, { ...s, model: o.data })} />
+                    </PanelSectionRow>
+                  )}
                   <PanelSectionRow>
-                    <ToggleField label="Performance mode" disabled={disabled} checked={s.performance_mode}
-                      description="A lighter model; recommended on handhelds."
+                    <ToggleField label="Performance mode" disabled={disabled || lsfg4} checked={s.performance_mode}
+                      description={lsfg4 ? "LSFG 4.0 has no performance mode; your choice is kept for LSFG 3.1."
+                        : "A lighter model; recommended on handhelds."}
                       onChange={v => save(profile, { ...s, performance_mode: v })} />
                   </PanelSectionRow>
+                  {state.new_keys && (
+                    <PanelSectionRow>
+                      <DropdownItem label="HDR" disabled={disabled} selectedOption={s.hdr}
+                        rgOptions={s.hdr === "custom" ? [...HDR, { data: "custom", label: "Custom" }] : HDR}
+                        description="Only for a game with HDR turned on. Choose the format the game uses; if you do not know it, try both and keep the one with the right colors."
+                        onChange={o => save(profile, { ...s, hdr: o.data })} />
+                    </PanelSectionRow>
+                  )}
                 </>
               )}
               <PanelSectionRow>
@@ -373,12 +404,15 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
       </PanelSection>
 
       <PanelSection title="lsfg-vk">
-        {infoRow(installed ? `Version ${state.lsfg!.version || "—"}` : "Not installed", installed
+        {infoRow(installed ? `Version ${state.lsfg!.version || state.managed_version || "—"}` : "Not installed", installed
           ? `${state.managed ? "" : "Installed by something else. "}${state.lsfg!.ok ? "Healthy." : state.lsfg!.text}`
           : undefined)}
-        {state.managed && state.managed_version !== state.pinned && (
+        {/* also when somebody unpacked another version over DeckyLS's */}
+        {state.managed && [state.managed_version, state.lsfg?.version || state.pinned].some(v => v !== state.pinned) && (
           <PanelSectionRow>
-            <ActionButton disabled={!!state.busy} onClick={() => run(installLsfg)}>
+            {/* a running game still has the old lsfg-vk, which refuses the new config file in the middle of a frame */}
+            <ActionButton disabled={!!state.busy || !!state.game?.running} onClick={() => run(installLsfg)}
+              description={state.game?.running ? "Close the game first." : "Adds LSFG 4.0 and HDR. Your games keep their settings."}>
               {state.busy || `Update lsfg-vk to ${state.pinned}`}
             </ActionButton>
           </PanelSectionRow>

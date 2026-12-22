@@ -14,7 +14,7 @@
       "fps",
       "performance"
     ],
-    "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
+    "description": "Lossless Scaling frame generation (lsfg-vk 2.1) per game from one menu: changes applied live, no launch options.",
     "image": "https://raw.githubusercontent.com/Rayekkk/DeckyLS/main/docs/logo.webp"
   },
   "decky_reloaded": {

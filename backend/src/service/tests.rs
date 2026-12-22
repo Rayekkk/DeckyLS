@@ -493,10 +493,10 @@ fn a_profile_without_an_installed_game_is_listed_too() {
         json!([
             {"appid": 0, "name": "77", "ids": ["77", "x.exe"], "settings": {"multiplier": 4, "flow_scale": 1.0,
              "performance_mode": false, "override_present_mode": true, "preserve_swapchain_image_count": false,
-             "name": "", "ids": ["77", "x.exe"]}},
+             "model": "lsfg-3.1", "hdr": "off", "name": "", "ids": ["77", "x.exe"]}},
             {"appid": 0, "name": "78", "ids": ["78"], "settings": {"multiplier": 2, "flow_scale": 1.0,
              "performance_mode": false, "override_present_mode": true, "preserve_swapchain_image_count": false,
-             "name": "", "ids": ["78"]}},
+             "model": "lsfg-3.1", "hdr": "off", "name": "", "ids": ["78"]}},
         ])
     );
     assert_eq!(state["game"]["name"], "A game");
@@ -763,4 +763,469 @@ fn a_damaged_list_of_installed_files_is_shown() {
             .starts_with("DeckyLS's list of installed lsfg-vk files cannot be read")
     );
     assert_eq!(lsfg.version, env!("CARGO_PKG_VERSION"));
+}
+
+/// The programs of lsfg-vk; in these tests the version is their content.
+const PROGRAMS: [&str; 3] = [
+    "bin/lsfg-vk-cli",
+    "lib/liblsfg-vk-layer.so",
+    "lib/liblsfg-vk-layer.x86.so",
+];
+
+/// A conf.toml from before 2.1: a profile made by hand and one DeckyLS wrote.
+const BEFORE: &str = r#"version = 2
+
+[global]
+log_level = "debug"
+allow_fp16 = false
+
+[[profile]]
+name = "By hand"
+active_in = ["Hand.exe", "620"]
+multiplier = 3
+performance_mode = true
+pacing = "none"
+
+[[profile]]
+name = "Nine Sols"
+active_in = "1809540"
+multiplier = 2
+flow_scale = 0.8
+performance_mode = true
+override_present_mode = true
+preserve_swapchain_image_count = false
+"#;
+
+/// [`BEFORE`] for 2.1, with the same picture in both games.
+fn after() -> String {
+    let after = BEFORE.replace("pacing = \"none\"\n", "model = \"lsfg-3.1\"\n");
+    after + "model = \"lsfg-3.1\"\n"
+}
+
+fn planned(dir: &TempDir, version: &str) -> Vec<install::Planned> {
+    let file = |name| {
+        let content = version.as_bytes().to_vec();
+        (dir.join("home/.local").join(name), content, 0o755)
+    };
+    PROGRAMS.map(file).into()
+}
+
+fn conf_of(dir: &TempDir) -> PathBuf {
+    dir.join("home/.config/lsfg-vk/conf.toml")
+}
+
+fn text_of(dir: &TempDir) -> String {
+    std::fs::read_to_string(conf_of(dir)).unwrap()
+}
+
+/// A device where DeckyLS installed this lsfg-vk, with this conf.toml.
+fn installed(version: &str, conf: &str) -> (TempDir, Rc<Lsfg>, Plugin) {
+    let (dir, lsfg, plugin) = parts();
+    std::fs::create_dir_all(conf_of(&dir).parent().unwrap()).unwrap();
+    std::fs::write(conf_of(&dir), conf).unwrap();
+    let files = planned(&dir, version);
+    for (path, content, _) in &files {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, content).unwrap();
+    }
+    let files: Vec<_> = files.iter().map(|(path, _, _)| path.clone()).collect();
+    let list = json!({"version": version, "files": files}).to_string();
+    std::fs::write(dir.join("settings/installed.json"), list).unwrap();
+    lsfg.start();
+    (dir, lsfg, plugin)
+}
+
+/// Lossless Scaling's DLL for lsfg-vk, with or without LSFG 4.0.
+fn put_dll(dir: &TempDir, lsfg4: bool) {
+    let folder = dk::steam::root(&dir.join("home")).join("steamapps/common/Lossless Scaling");
+    std::fs::create_dir_all(&folder).unwrap();
+    let last = if lsfg4 { 163 } else { 100 };
+    std::fs::write(folder.join("lsfg-vk.dll"), shaders::tests::dll(1..=last)).unwrap();
+}
+
+/// Whether lsfg-vk of this version takes the file, as its `lsfg-vk-cli validate` answers (compared with the real one
+/// in `the_real_lsfg_vk_takes_what_these_tests_say`), and without a model that may freeze the game.
+fn takes(version: &str, conf: &str) -> bool {
+    let new = install::has_new_keys(version).unwrap();
+    let data: toml::Table = toml::from_str(conf).unwrap();
+    config::all(&data).all(|profile| {
+        profile.iter().all(|(key, value)| match key.as_str() {
+            "model" => new && matches!(value.as_str(), Some("default" | "lsfg-3.1")),
+            "color_space" => {
+                new && matches!(value.as_str(), Some("srgb" | "scrgb" | "hdr10" | "dcip3"))
+            }
+            "transfer_function" => {
+                new && matches!(value.as_str(), Some("srgb" | "linear" | "pq" | "hlg"))
+            }
+            "pacing" | "pacing_mode" => match value.as_str() {
+                Some("none") => !new,
+                value => value == Some("vsync"),
+            },
+            _ => true,
+        })
+    })
+}
+
+/// Every layer on disk, also one of a half-done install, takes conf.toml as it is on disk.
+fn layers_take_the_file(dir: &TempDir, when: &str) {
+    for layer in &PROGRAMS[1..] {
+        let version = std::fs::read_to_string(dir.join("home/.local").join(layer)).unwrap();
+        let conf = text_of(dir);
+        assert!(takes(&version, &conf), "{when}: {layer} {version}\n{conf}");
+    }
+}
+
+/// `start` as it is with the real releases, whose hashes the files of these tests do not have.
+fn restart(lsfg: &Lsfg) {
+    lsfg.start();
+    let hashes = ["2.0.0", "2.1.0"].map(|version| (version, dk::fs::sha256(version.as_bytes())));
+    let releases: Vec<_> = hashes
+        .iter()
+        .flat_map(|(version, hash)| PROGRAMS.map(|name| (*version, name, hash.as_str())))
+        .collect();
+    lsfg.recover(&releases);
+    lsfg.load_config("").unwrap();
+}
+
+/// Every step of an update to 2.1.0 cut short (`fail`): no lsfg-vk is left with a file it refuses, and the settings are
+/// the same after a restart and after the update is done again.
+fn an_update_that_ends_at_any_step(fail: fn(usize)) {
+    let update = |lsfg: &Lsfg, dir: &TempDir| lsfg.place(&planned(dir, "2.1.0"));
+    let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+    assert_eq!(text_of(&dir), BEFORE);
+    fault::record();
+    update(&lsfg, &dir).unwrap();
+    let steps = fault::steps().len();
+    fault::clear();
+    assert_eq!(text_of(&dir), after());
+    let mut seen = [0; 4]; // rounds by how many programs are new
+    for step in 0..steps {
+        let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+        fail(step);
+        let _ = update(&lsfg, &dir);
+        fault::clear();
+        layers_take_the_file(&dir, &format!("step {step}"));
+        restart(&lsfg);
+        layers_take_the_file(&dir, &format!("step {step}, restarted"));
+        let programs = PROGRAMS.map(|name| std::fs::read(dir.join("home/.local").join(name)));
+        let new = programs.iter().filter(|p| p.as_ref().unwrap() == b"2.1.0");
+        let new = new.count();
+        seen[new] += 1;
+        let version = lsfg.manifest(|m| m.version.clone());
+        match new {
+            0 => assert_eq!(
+                (version.as_str(), text_of(&dir)),
+                ("2.0.0", BEFORE.to_owned()),
+                "step {step}"
+            ),
+            3 => assert_eq!(
+                (version.as_str(), text_of(&dir)),
+                ("2.1.0", after()),
+                "step {step}"
+            ),
+            _ => assert_eq!(version, "", "step {step}"), // the panel offers the update
+        }
+        update(&lsfg, &dir).unwrap();
+        assert_eq!(text_of(&dir), after(), "step {step}");
+    }
+    assert!(seen.iter().all(|n| *n > 0), "{seen:?}");
+}
+
+#[test]
+fn an_update_killed_at_any_step_leaves_a_file_every_layer_takes() {
+    an_update_that_ends_at_any_step(fault::kill_at_step);
+}
+
+#[test]
+fn an_update_that_fails_at_any_step_leaves_a_file_every_layer_takes() {
+    an_update_that_ends_at_any_step(|step| fault::fail_at_step(step, fault::ENOSPC));
+}
+
+/// A file written by DeckyLS 1.1.0, with keys of the user's own.
+#[test]
+fn a_file_from_1_1_0_gets_the_old_model_and_loses_what_2_1_refuses() {
+    let released = include_str!("../testdata/conf-1.1.0.toml").replace("\r\n", "\n");
+    let (dir, lsfg, _plugin) = installed("2.0.0", &released);
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    let model = "model = \"lsfg-3.1\"\n";
+    let expected = released.replace("pacing = \"none\"\n", model);
+    let expected = expected.replace(
+        "preserve_swapchain_image_count = false\n",
+        &format!("preserve_swapchain_image_count = false\n{model}"),
+    );
+    let read = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+    assert_eq!(read(&text_of(&dir)), read(&expected));
+}
+
+/// Give the game 10 this model and HDR as the panel does; the state after it.
+fn set_image(plugin: &Plugin, model: &str, hdr: &str) -> Value {
+    let mut settings = settings_json(json!(2), json!(1));
+    settings["performance_mode"] = json!(true);
+    settings["model"] = json!(model);
+    settings["hdr"] = json!(hdr);
+    let args = vec![json!(["10"]), json!("G"), settings, json!(10), json!("G")];
+    let answer = plugin.call("set_profile", args).unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    answer["state"].clone()
+}
+
+fn shown(plugin: &Plugin) -> Value {
+    let state = plugin.call("get_state", vec![json!(10), json!("G")]);
+    state.unwrap()["state"].clone()
+}
+
+/// LSFG 4.0 without its shaders freezes a game: 3.1 is written while the DLL has none, and the choice is kept.
+#[test]
+fn a_dll_that_loses_lsfg_4_puts_the_game_on_3_1_until_it_is_back() {
+    let start = || {
+        let (dir, lsfg, plugin) = installed(
+            "2.1.0",
+            "version = 2\n[global]\n[[profile]]\nactive_in = 'x'\n",
+        );
+        put_dll(&dir, true);
+        let state = set_image(&plugin, "lsfg-4.0", "hdr10");
+        assert_eq!(
+            (&state["new_keys"], &state["lsfg4"]),
+            (&json!(true), &json!(true))
+        );
+        (dir, lsfg, plugin)
+    };
+    let model = |dir: &TempDir| {
+        let data = config::load(&conf_of(dir)).unwrap();
+        config::profile(&data, 1)["model"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let (dir, lsfg, plugin) = start();
+    assert_eq!(model(&dir), "default"); // never "lsfg-4.0": the DLL can change just before the game starts
+    put_dll(&dir, false);
+    *lsfg.error.borrow_mut() = "Could not download lsfg-vk".into(); // no other failure is in the way
+    let state = shown(&plugin);
+    assert_eq!(
+        (state["lsfg4"].clone(), model(&dir).as_str()),
+        (json!(false), "lsfg-3.1")
+    );
+    assert_eq!(state["game"]["settings"]["model"], "lsfg-4.0");
+    assert_eq!(state["game"]["settings"]["performance_mode"], true);
+    assert_eq!(state["error"], "Could not download lsfg-vk");
+    // another setting changed meanwhile, and a restart
+    let state = set_image(&plugin, "lsfg-4.0", "off");
+    assert_eq!(state["game"]["settings"]["model"], "lsfg-4.0");
+    assert_eq!(model(&dir), "lsfg-3.1");
+    lsfg.start();
+    assert_eq!(shown(&plugin)["game"]["settings"]["model"], "lsfg-4.0");
+    put_dll(&dir, true);
+    lsfg.start();
+    assert_eq!(model(&dir), "default");
+    // 3.1 chosen while it was gone is what stays
+    put_dll(&dir, false);
+    set_image(&plugin, "lsfg-3.1", "off");
+    put_dll(&dir, true);
+    assert_eq!(shown(&plugin)["game"]["settings"]["model"], "lsfg-3.1");
+    assert_eq!(model(&dir), "lsfg-3.1");
+
+    let (dir, lsfg, _plugin) = start();
+    put_dll(&dir, false);
+    fault::record();
+    lsfg.start();
+    let steps = fault::steps().len();
+    assert!(steps > 1);
+    for step in 0..steps {
+        let (dir, lsfg, plugin) = start();
+        put_dll(&dir, false);
+        fault::kill_at_step(step);
+        lsfg.start();
+        fault::clear();
+        lsfg.unfit.set(None); // a new process remembers no failure
+        lsfg.start();
+        assert_eq!(model(&dir), "lsfg-3.1", "step {step}");
+        let settings = shown(&plugin)["game"]["settings"].clone();
+        assert_eq!(
+            (&settings["model"], &settings["hdr"]),
+            (&json!("lsfg-4.0"), &json!("hdr10")),
+            "step {step}"
+        );
+    }
+}
+
+/// The DLL conf.toml names is the one lsfg-vk uses, whatever Steam has. A forced 4.0 of the user's own is as dangerous.
+#[test]
+fn the_dll_the_user_named_is_the_one_that_counts() {
+    let (dir, _, plugin) = installed("2.1.0", "version = 2\n");
+    put_dll(&dir, true);
+    std::fs::write(dir.join("mine.dll"), shaders::tests::dll(1..=100)).unwrap();
+    let mine = dir.join("mine.dll").to_string_lossy().into_owned();
+    let conf = format!(
+        "version = 2\n[global]\ndll = '{mine}'\n[[profile]]\nname = 'G'\nactive_in = '10'\nmodel = 'LSFG-4.0'\n"
+    );
+    std::fs::write(conf_of(&dir), conf).unwrap();
+    let state = shown(&plugin);
+    assert_eq!(state["lsfg4"], false);
+    assert_eq!(state["game"]["settings"]["model"], "lsfg-4.0");
+    assert!(text_of(&dir).contains("model = \"lsfg-3.1\"\n"));
+    std::fs::write(dir.join("mine.dll"), shaders::tests::dll(1..=163)).unwrap();
+    assert_eq!(shown(&plugin)["lsfg4"], true);
+    assert!(text_of(&dir).contains("model = \"LSFG-4.0\"\n"));
+}
+
+/// An older DeckyLS puts 2.0.0 back, or the user takes lsfg-vk out first: the file has none of the new keys then, and
+/// they are back with the next update.
+#[test]
+fn going_back_to_2_0_0_keeps_the_choices_for_the_next_update() {
+    let (dir, lsfg, plugin) = installed("2.0.0", BEFORE);
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    put_dll(&dir, true);
+    set_image(&plugin, "lsfg-4.0", "scrgb");
+    let with_4 = text_of(&dir);
+    assert!(with_4.ends_with(
+        "model = \"default\"\ncolor_space = \"scrgb\"\ntransfer_function = \"linear\"\n"
+    ));
+
+    lsfg.manifest(|m| m.save("2.0.0", m.files.clone())).unwrap();
+    install::install(&planned(&dir, "2.0.0")).unwrap();
+    lsfg.start();
+    layers_take_the_file(&dir, "2.0.0 again");
+    assert!(text_of(&dir).contains("pacing = \"none\"\n"));
+    let state = shown(&plugin);
+    assert_eq!(
+        (&state["new_keys"], &state["lsfg4"]),
+        (&json!(false), &json!(false))
+    );
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    assert_eq!(text_of(&dir), with_4);
+
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    assert!(takes("2.0.0", &text_of(&dir)) && takes("2.1.0", &text_of(&dir)));
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    assert_eq!(text_of(&dir), with_4);
+}
+
+/// Profiles written for 2.1 are the user's: one that names no model is shown as lsfg-vk runs it, and stays.
+#[test]
+fn a_file_made_for_2_1_is_not_changed() {
+    let conf = "version = 2 # mine\n[[profile]]\nname = 'G'\nactive_in = '10'\ncolor_space = 'hdr10'\n\
+                transfer_function = 'hlg'\n[[profile]]\nactive_in = '20'\nflow_scale = nan\n";
+    let (dir, _, plugin) = installed("2.1.0", conf);
+    let model = || shown(&plugin)["game"]["settings"]["model"].clone();
+    assert_eq!(model(), "lsfg-3.1");
+    put_dll(&dir, true);
+    assert_eq!(model(), "lsfg-4.0");
+    assert_eq!(shown(&plugin)["game"]["settings"]["hdr"], "custom");
+    assert_eq!(text_of(&dir), conf);
+    assert_eq!(shown(&plugin)["error"], "");
+}
+
+/// Somebody else's lsfg-vk that does not say its version: nothing is known, so nothing is changed or added.
+#[test]
+fn an_unknown_lsfg_vk_gets_no_new_keys_and_loses_none() {
+    let (dir, _, plugin) = parts();
+    let cli = dir.join("home/.local/bin/lsfg-vk-cli");
+    std::fs::create_dir_all(cli.parent().unwrap()).unwrap();
+    std::fs::write(&cli, "?").unwrap();
+    #[cfg(unix)]
+    std::fs::set_permissions(&cli, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    std::fs::create_dir_all(conf_of(&dir).parent().unwrap()).unwrap();
+    let conf = "version = 2\n[[profile]]\nname = 'M'\nactive_in = '5'\nmodel = 'lsfg-3.1'\npacing = 'none'\n";
+    std::fs::write(conf_of(&dir), conf).unwrap();
+    assert_eq!(shown(&plugin)["new_keys"], false);
+    assert_eq!(text_of(&dir), conf);
+    set_image(&plugin, "lsfg-4.0", "hdr10");
+    let text = text_of(&dir);
+    assert!(
+        text.contains("model = \"lsfg-3.1\"\npacing = \"none\"\n"),
+        "{text}"
+    );
+    assert_eq!(
+        text.matches("model").count() + text.matches("color_space").count(),
+        1
+    );
+}
+
+/// The first `count` of the panel's 192 choices, for both versions and with and without LSFG 4.0:
+/// (version, conf.toml). 24 have every model, HDR, performance mode and Off or on.
+fn every_file(count: usize) -> Vec<(&'static str, String)> {
+    let mut files = vec![];
+    for (version, lsfg4) in [("2.0.0", true), ("2.1.0", false), ("2.1.0", true)] {
+        let (dir, _, plugin) = installed(version, BEFORE);
+        put_dll(&dir, lsfg4);
+        for n in 0..count {
+            let bit = |at: u32| (n / 3) >> at & 1 == 1;
+            let hdr = ["off", "scrgb", "hdr10"][n % 3];
+            let settings = json!({
+                "multiplier": if bit(2) { 8 } else { 1 }, "flow_scale": if bit(5) { 1.0 } else { 0.25 },
+                "performance_mode": bit(1), "override_present_mode": bit(3),
+                "preserve_swapchain_image_count": bit(4),
+                "model": if bit(0) { "lsfg-4.0" } else { "lsfg-3.1" },
+                "hdr": hdr,
+            });
+            let args = vec![
+                json!(["1809540"]),
+                json!("G"),
+                settings.clone(),
+                json!(1809540),
+            ];
+            let state = plugin.call("set_profile", args).unwrap()["state"].clone();
+            if version == "2.1.0" {
+                for (key, value) in settings.as_object().unwrap() {
+                    assert_eq!(&state["game"]["settings"][key], value, "{key}");
+                }
+            }
+            files.push((version, text_of(&dir)));
+        }
+    }
+    files
+}
+
+#[test]
+fn lsfg_vk_takes_the_file_after_every_choice() {
+    for (version, conf) in every_file(24) {
+        assert!(takes(version, &conf), "{version}\n{conf}");
+        assert!(!conf.contains("lsfg-4.0"));
+    }
+}
+
+/// Run it when the pinned version changes: in WSL, with each release unpacked in a folder named after its version.
+#[cfg(unix)]
+#[test]
+#[ignore = "needs the real programs: DECKYLS_RELEASES=<folder with 2.0.0/bin/lsfg-vk-cli and 2.1.0/bin/lsfg-vk-cli>"]
+fn the_real_lsfg_vk_takes_what_these_tests_say() {
+    let releases = PathBuf::from(std::env::var_os("DECKYLS_RELEASES").unwrap());
+    let dir = TempDir::new();
+    let path = dir.join("conf.toml");
+    let real = |version: &str, conf: &str| {
+        std::fs::write(&path, conf).unwrap();
+        let cli = releases.join(version).join("bin/lsfg-vk-cli");
+        let mut command = std::process::Command::new(cli);
+        let command = command.args(["validate", "-c"]).arg(&path);
+        let output = command.env_clear().env("HOME", &dir.0).output().unwrap();
+        String::from_utf8_lossy(&output.stderr).contains("The configuration file is valid.")
+    };
+    for (version, conf) in every_file(192) {
+        assert!(real(version, &conf), "{version}\n{conf}");
+    }
+    let head = "version = 2\n[global]\n[[profile]]\nname = 'G'\nactive_in = '1'\n";
+    let lines = [
+        "",
+        "model = 'default'",
+        "model = 'lsfg-3.1'",
+        "model = 'x'",
+        "pacing = 'none'",
+        "pacing_mode = 'none'",
+        "pacing = 'vsync'",
+        "color_space = 'dcip3'",
+        "color_space = 'x'",
+        "transfer_function = 'hlg'",
+        "transfer_function = 'x'",
+    ];
+    for line in lines {
+        let conf = format!("{head}{line}\n");
+        for version in ["2.0.0", "2.1.0"] {
+            assert_eq!(
+                real(version, &conf),
+                takes(version, &conf),
+                "{version} {line}"
+            );
+        }
+    }
 }

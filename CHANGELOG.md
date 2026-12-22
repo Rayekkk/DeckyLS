@@ -4,8 +4,16 @@ All notable changes to DeckyLS, newest first.
 
 ## [Unreleased]
 
+### ✨ Added
+
+- **Games:** choose the model of each game, LSFG 3.1 or LSFG 4.0. LSFG 4.0 needs less GPU time than 3.1 at 3× and 4× and
+  more at 2×, and has no performance mode. It can be chosen when your Lossless Scaling files have it.
+- **Games:** HDR for each game, Off, scRGB or HDR10, for games that run in HDR.
+
 ### 🔧 Changed
 
+- **lsfg-vk:** version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
+  running; every game stays on LSFG 3.1 with its settings.
 - **Panel:** the message of an unexpected error no longer names an internal error type.
 - **Panel:** when lsfg-vk's config file gives no version or is not plain text, the message says so in plain words.
 

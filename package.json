@@ -5,7 +5,7 @@
     "type": "git",
     "url": "git+https://github.com/Rayekkk/DeckyLS.git"
   },
-  "description": "Lossless Scaling frame generation (lsfg-vk 2.0) per game from one menu: changes applied live, no launch options.",
+  "description": "Lossless Scaling frame generation (lsfg-vk 2.1) per game from one menu: changes applied live, no launch options.",
   "author": "Rayek",
   "license": "GPL-3.0-or-later",
   "type": "module",

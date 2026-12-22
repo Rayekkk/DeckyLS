@@ -14,7 +14,8 @@ python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /t
 - `files`: an lsfg-vk 1 conf.toml and its reset, a list of installed files where one cannot be removed.
 - `damaged`: a conf.toml that is not TOML (the parser's own text differs and is left out) and a damaged list of
   installed files.
-- `install`: the real lsfg-vk download from builds.lsfg-vk.dev, then its removal (needs the network).
+- `install`: the real lsfg-vk download from builds.lsfg-vk.dev, then its removal (needs the network). 1.1.0 installs
+  lsfg-vk 2.0.0, so here only the answers' form can be compared.
 
 `checked_at` (the time of the update check), the name of a `.corrupt-*` copy, a game's `ids` and the text that refuses a
 multiplier are left out (the last two differ on purpose, below). The running game and
@@ -25,6 +26,8 @@ Differences on purpose:
 - A `shortcuts.vdf` nested deeper than 32 maps (a zero-filled file after a power cut nests thousands deep) counts as
   damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised RecursionError there and
   every panel call failed until the file was fixed.
+- lsfg-vk 2.1.0 is the pinned release (`pinned`). The state also has `new_keys` and `lsfg4`, a game's settings `model` and
+  `hdr`, and conf.toml has their keys and no `pacing = "none"` once 2.1.0 is installed.
 - An app manifest without `installdir`, which Steam always writes, is not a game.
 - A health check of lsfg-vk that could not run, timed out or found a problem is repeated after a minute; 1.1.0 kept it
   until a restart.

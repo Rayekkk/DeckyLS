@@ -9,7 +9,7 @@
 [![Tested on](https://img.shields.io/badge/tested_on-Legion_Go_2-6E40C9?style=flat-square&logoColor=white)](#requirements)
 [![SteamOS 3.9.5 or newer](https://img.shields.io/badge/SteamOS-3.9.5%2B-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
 
-**Lossless Scaling frame generation on SteamOS, for the game you are playing.** Open the Quick Access Menu, pick 2× and play. DeckyLS installs the official, unmodified lsfg-vk 2.0 and leaves your games' launch options alone.
+**Lossless Scaling frame generation on SteamOS, for the game you are playing.** Open the Quick Access Menu, pick 2× and play. DeckyLS installs the official, unmodified lsfg-vk 2.1 and leaves your games' launch options alone.
 
 [Features](#features) · [Requirements](#requirements) · [Compatibility](#compatibility) · [Installation](#installation) · [Quick start](#quick-start) · [Common problems](#common-problems) · [Documentation](#documentation)
 
@@ -26,8 +26,9 @@
 
 | Feature | What you can do |
 |---|---|
-| **[lsfg-vk setup](docs/GUIDE.md#using-deckyls)** | Install the official, unmodified lsfg-vk 2.0.0 from its author's site with one button, checked against a pinned hash |
+| **[lsfg-vk setup](docs/GUIDE.md#using-deckyls)** | Install the official, unmodified lsfg-vk 2.1.0 from its author's site with one button, checked against a pinned hash |
 | **[2× to 8× per game](docs/GUIDE.md#the-running-game)** | Set the multiplier, flow scale and performance mode for the game you are playing. These changes reach the running game within a second |
+| **[Model and HDR per game](docs/GUIDE.md#model-and-hdr)** | Choose LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for a game that runs in HDR |
 | **[All your games](docs/GUIDE.md#games)** | See every installed game, Steam and non-Steam, in one list, and turn one **On** before you start it |
 | **[Status](docs/GUIDE.md#the-running-game)** | See whether frame generation really runs in the game, and what to do when it does not |
 | **[No launch options](docs/GUIDE.md#how-it-works)** | Keep your games' launch options as they are, so other tools that use them keep working |
@@ -101,7 +102,7 @@ Plugins from the official store stay installed, but get no update offers while t
 ## Quick start
 
 1. In Steam, open **Lossless Scaling → Properties → Betas** and choose **lsfg-vk**.
-2. Open DeckyLS and press **Install lsfg-vk 2.0.0**.
+2. Open DeckyLS and press **Install lsfg-vk 2.1.0**.
 3. Press **Show games** and turn your game **On**.
 4. Start the game, open DeckyLS again and choose **2×**, **3×** or **4×**.
 5. Check that **Status** says **On**.
@@ -116,6 +117,7 @@ Frame generation needs a steady base frame rate, so cap the game a little below 
 | "Restart the game to start frame generation" | Restart the game once. If it stays, the game does not use Vulkan |
 | "Also installed: …" | Another plugin manages lsfg-vk too. Keep only one |
 | The game crashes or freezes | Turn on **Compatibility options → Keep the game's buffer count** and restart the game |
+| "LSFG 4.0 is not in your Lossless Scaling files…" | Check that Lossless Scaling is on the **lsfg-vk** branch and let Steam update it |
 | Ghosting or wobbly edges | Raise **Flow scale** or turn off **Performance mode** |
 
 More answers are in the [full guide](docs/GUIDE.md#troubleshooting). Still stuck? [Open an issue](https://github.com/Rayekkk/DeckyLS/issues) with the game, your device, SteamOS version and plugin version.

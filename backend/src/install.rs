@@ -19,11 +19,11 @@ use dk::{Error, json};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
-pub const LSFG_VERSION: &str = "2.0.0";
-const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz";
+pub const LSFG_VERSION: &str = "2.1.0";
+const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.1.0.tar.xz";
 /// The download and any redirect stay on the author's build server.
 const HOSTS: &[&str] = &["builds.lsfg-vk.dev"];
-const SHA256: &str = "08bdbdf373a111022df87dac7aa87e3b564bb841f961552e3ca85fea12b5aa74";
+const SHA256: &str = "b406baedd07fe75ef63afea49bf884346a0c85cde3ccd87fedc5da5a91f19cba";
 /// Every file of the lsfg-vk releases DeckyLS has installed.
 const FILES: &[&str] = &[
     "bin/lsfg-vk-cli",
@@ -48,10 +48,30 @@ pub const RELEASES: &[(&str, &str, &str)] = &[
         "lib/liblsfg-vk-layer.so",
         "f629a74b2080a7db34e0d505507c4f7ca9b392aa6232e94bc82b9ffbf3e29d61",
     ),
+    (
+        "2.0.0",
+        "lib/liblsfg-vk-layer.x86.so",
+        "d68ed588ded3a027e20c5e5d8beb16a2b3e3cbe1d82961aebffaeb5abe176414",
+    ),
+    (
+        "2.1.0",
+        "bin/lsfg-vk-cli",
+        "7779313fac092b025bc7f2dd4ec7f3996c3164c94ad2cb4d82048697a8235ec6",
+    ),
+    (
+        "2.1.0",
+        "lib/liblsfg-vk-layer.so",
+        "b34f1a13609e359afb5752a60f283b62ac9c599dae0bb34b04d166c06021b35f",
+    ),
+    (
+        "2.1.0",
+        "lib/liblsfg-vk-layer.x86.so",
+        "2c43c588792c74add25df44e1ebb98e9577ec5860223d2a35d6e2b9749feee17",
+    ),
 ];
-/// The 2.0.0 archive is 0.5 MiB.
+/// The 2.1.0 archive is 0.6 MiB.
 const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
-/// What the archive may unpack to, in all (its files are about 3 MiB).
+/// What the archive may unpack to, in all (its files are about 7 MiB).
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 const TOP_DIRS: &[&str] = &["bin", "lib", "share"];
 const HEALTHY: &str = "did not find any issues";
@@ -227,15 +247,22 @@ pub fn uninstall(files: &[String]) -> Vec<(String, String)> {
 }
 
 /// The release DeckyLS installs that is in prefix (~/.local) although no list says so: its version and the files
-/// there, or None for any other lsfg-vk. One of its two programs is enough, so a damaged installation is found too.
+/// there, or None for any other lsfg-vk. One of its programs is enough, so a damaged installation is found too; its
+/// version is "" then, as for one cut short between two releases.
 pub fn find_release(
     prefix: &Path,
     releases: &[(&'static str, &str, &str)],
 ) -> Option<(&'static str, Vec<String>)> {
     let path = |name: &str| name.split('/').fold(prefix.to_owned(), |p, n| p.join(n));
-    let (version, _, _) = releases.iter().find(|(_, name, sha256)| {
+    let is_there = |(_, name, sha256): &&(&'static str, &str, &str)| {
         std::fs::read(path(name)).is_ok_and(|data| dk::fs::sha256(&data) == *sha256)
-    })?;
+    };
+    releases.iter().find(is_there)?;
+    let whole = |version: &&str| {
+        let mut programs = releases.iter().filter(|r| r.0 == *version);
+        programs.all(|r| is_there(&r))
+    };
+    let version = releases.iter().map(|r| r.0).find(whole).unwrap_or_default();
     let files = FILES.iter().map(|name| path(name)).filter(|p| p.exists());
     let files = files.map(|p| p.to_string_lossy().into_owned()).collect();
     Some((version, files))
@@ -338,6 +365,12 @@ pub fn find_cli(home: &Path) -> String {
     which("lsfg-vk-cli").unwrap_or_default()
 }
 
+/// Whether lsfg-vk of this version takes the profile keys 2.1 added; `None` when it is no version, such as "(unknown)".
+pub fn has_new_keys(version: &str) -> Option<bool> {
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+    Some((parts.next()??, parts.next()??) >= (2, 1))
+}
+
 /// lsfg-vk's own verdict on the installation.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Verdict {
@@ -377,7 +410,10 @@ pub async fn healthcheck(cli: &str) -> Option<Verdict> {
     let text = text.trim();
     let mut version = "";
     for line in text.lines() {
-        if let Some(rest) = line.strip_prefix("Installed lsfg-vk-layer version:") {
+        // without Lossless Scaling's DLL, 2.1.0 has its error message there
+        if let Some(rest) = line.strip_prefix("Installed lsfg-vk-layer version:")
+            && has_new_keys(rest.trim()).is_some()
+        {
             version = rest.trim();
         }
     }
@@ -497,6 +533,12 @@ mod tests {
         let version = "echo 'Installed lsfg-vk-layer version: 2.0.0'";
         let good = check(&format!("#!/bin/sh\n{version}\necho 'We {HEALTHY}.'\n"));
         assert_eq!((good.ok, good.version.as_str()), (true, "2.0.0"));
+        // what 2.1.0 says without Lossless Scaling's DLL
+        let error = "(lsfg-vk) [ERROR]: Failed to initialize lsfg-vk:\n(lsfg-vk) [ERROR]: - Unable to locate \
+                     lsfg-vk.dll. Please check your configuration.\n(unknown)";
+        let version = format!("echo 'Installed lsfg-vk-layer version: {error}'");
+        let no_dll = check(&format!("#!/bin/sh\n{version}\necho 'We {HEALTHY}.'\n"));
+        assert_eq!((no_dll.ok, no_dll.version.as_str()), (true, ""));
         let failed = check(&format!("#!/bin/sh\necho '{HEALTHY}'\nexit 1\n"));
         assert!(!failed.ok);
         let problem = check("#!/bin/sh\necho 'Layer missing' >&2\n");
@@ -507,6 +549,25 @@ mod tests {
         let text = check("#!/no/such/shell\n").text;
         assert!(text.starts_with("lsfg-vk-cli could not run: "), "{text}");
         assert!(!text.contains(&*dir.0.to_string_lossy()), "{text}");
+    }
+
+    #[test]
+    fn only_a_version_says_whether_the_new_keys_are_taken() {
+        for (version, new) in [
+            ("2.0.0", Some(false)),
+            ("2.0.0.r11", Some(false)),
+            ("1.9", Some(false)),
+            ("2.1.0", Some(true)),
+            ("2.10", Some(true)),
+            ("3.0.0-rc1", Some(true)),
+            ("(unknown)", None),
+            ("(lsfg-vk) [ERROR]: Failed to initialize lsfg-vk:", None),
+            ("2", None),
+            ("", None),
+        ] {
+            assert_eq!(has_new_keys(version), new, "{version}");
+        }
+        assert_eq!(has_new_keys(LSFG_VERSION), Some(true));
     }
 
     #[cfg(unix)]

@@ -10,6 +10,7 @@
 //! DeckyLS 1.x wrote it (only a very small or large number may look different), and never in a form that reads back
 //! differently.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use dk::Error;
@@ -28,6 +29,90 @@ pub const PLACEHOLDER_ID: &str = "deckyls-no-game";
 /// The error for a file DeckyLS cannot use or write; its text is for the panel.
 pub const CONFIG_ERROR: &str = "Config";
 
+/// The keys lsfg-vk 2.1 added to a profile. An older one refuses the whole file for any of them.
+const NEW_KEYS: [&str; 3] = ["model", "color_space", "transfer_function"];
+const LSFG_3: &str = "lsfg-3.1";
+
+/// Which versions of lsfg-vk have to take conf.toml: older than 2.1, 2.1 and newer, or both.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Takes {
+    pub old: bool,
+    pub new: bool,
+}
+
+impl Takes {
+    pub const NEW: Self = Self {
+        old: false,
+        new: true,
+    };
+    pub const BOTH: Self = Self {
+        old: true,
+        new: true,
+    };
+}
+
+/// What a profile asks for that the installed lsfg-vk or Lossless Scaling does not take, by profile: kept out of
+/// conf.toml, and put back when it can be.
+pub type Parked = BTreeMap<String, Table>;
+
+/// The frame generation model.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+pub enum Model {
+    /// Written as `default`: lsfg-vk then takes 4.0 when the DLL has it and 3.1 when not. `lsfg-4.0` without its
+    /// shaders freezes the game, and Steam can change the DLL at any time.
+    #[serde(rename = "lsfg-4.0")]
+    Lsfg4,
+    #[default]
+    #[serde(rename = "lsfg-3.1")]
+    Lsfg3,
+}
+
+/// The colors a game sends to the screen.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Hdr {
+    /// Neither key, which is lsfg-vk's default: a file without HDR stays as it was before 2.1.
+    #[default]
+    Off,
+    Scrgb,
+    Hdr10,
+    /// Any other pair, written by hand; it stays as it is.
+    Custom,
+}
+
+impl Hdr {
+    fn of(profile: &Table) -> Self {
+        let key = |key| match profile.get(key) {
+            None => "srgb".to_owned(),
+            Some(value) => value.as_str().unwrap_or_default().to_ascii_lowercase(),
+        };
+        match (
+            key("color_space").as_str(),
+            key("transfer_function").as_str(),
+        ) {
+            ("srgb", "srgb") => Self::Off,
+            ("scrgb", "linear") => Self::Scrgb,
+            ("hdr10", "pq") => Self::Hdr10,
+            _ => Self::Custom,
+        }
+    }
+
+    fn write(self, profile: &mut Table) {
+        let (space, transfer) = match self {
+            Self::Custom => return,
+            Self::Off => {
+                profile.remove("color_space");
+                profile.remove("transfer_function");
+                return;
+            }
+            Self::Scrgb => ("scrgb", "linear"),
+            Self::Hdr10 => ("hdr10", "pq"),
+        };
+        profile.insert("color_space".into(), space.into());
+        profile.insert("transfer_function".into(), transfer.into());
+    }
+}
+
 /// One game's settings, named and ordered as in its profile.
 #[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -37,6 +122,10 @@ pub struct Settings {
     pub performance_mode: bool,
     pub override_present_mode: bool,
     pub preserve_swapchain_image_count: bool,
+    #[serde(default)]
+    pub model: Model,
+    #[serde(default)]
+    pub hdr: Hdr,
 }
 
 impl Default for Settings {
@@ -48,6 +137,8 @@ impl Default for Settings {
             performance_mode: false,
             override_present_mode: true,
             preserve_swapchain_image_count: false,
+            model: Model::default(),
+            hdr: Hdr::default(),
         }
     }
 }
@@ -80,6 +171,11 @@ impl Settings {
                 "preserve_swapchain_image_count",
                 default.preserve_swapchain_image_count,
             ),
+            model: match model(profile).as_deref() {
+                Some("lsfg-4.0" | "default") => Model::Lsfg4,
+                _ => Model::Lsfg3,
+            },
+            hdr: Hdr::of(profile),
         }
     }
 }
@@ -91,6 +187,11 @@ fn switch(table: &Table, key: &str) -> Option<bool> {
         Value::Integer(n) => Some(*n != 0),
         _ => None,
     }
+}
+
+/// The model a profile names, as lsfg-vk reads it: in any case.
+fn model(profile: &Table) -> Option<String> {
+    Some(profile.get("model")?.as_str()?.to_ascii_lowercase())
 }
 
 fn config_error(message: impl Into<String>) -> Error {
@@ -306,7 +407,60 @@ fn active_in(ids: &[String]) -> Value {
     }
 }
 
-/// Create or change the profile matching ids; its other keys stay.
+/// The profile's name in [`Parked`]: its ids, as conf.toml has no other name for a game.
+fn parked_key(profile: &Table) -> String {
+    match profile_ids(profile) {
+        ids if ids.is_empty() => profile_name(profile).to_owned(),
+        ids => ids.join("\n"),
+    }
+}
+
+/// Put back what [`park`] took out.
+pub fn unpark(data: &mut Table, parked: &Parked) {
+    for profile in profiles_mut(data)
+        .iter_mut()
+        .filter_map(Value::as_table_mut)
+    {
+        if let Some(keys) = parked.get(&parked_key(profile)) {
+            profile.extend(keys.clone());
+        }
+    }
+}
+
+/// Make data a file that these versions of lsfg-vk take and that freezes no game; returns what that took out.
+/// `lsfg4`: the DLL has LSFG 4.0. `fill`: the profiles were made for a version before 2.1, which only had LSFG 3.1.
+pub fn park(data: &mut Table, takes: Takes, lsfg4: bool, fill: bool) -> Parked {
+    let mut parked = Parked::new();
+    for profile in profiles_mut(data)
+        .iter_mut()
+        .filter_map(Value::as_table_mut)
+    {
+        let mut out = Table::new();
+        if takes.old {
+            for key in NEW_KEYS {
+                out.extend(profile.remove(key).map(|value| (key.to_owned(), value)));
+            }
+        } else if !lsfg4 && matches!(model(profile).as_deref(), Some("lsfg-4.0" | "default")) {
+            let wanted = profile.insert("model".into(), LSFG_3.into());
+            out.extend(wanted.map(|value| ("model".to_owned(), value)));
+        } else if fill && !profile.contains_key("model") && !is_placeholder(profile) {
+            profile.insert("model".into(), LSFG_3.into());
+        }
+        // 2.0's "none" is gone in 2.1, which refuses the file for it
+        for key in ["pacing", "pacing_mode"] {
+            let none = |v: &Value| v.as_str().is_some_and(|v| v.eq_ignore_ascii_case("none"));
+            if takes.new && profile.get(key).is_some_and(none) {
+                out.extend(profile.remove(key).map(|value| (key.to_owned(), value)));
+            }
+        }
+        if !out.is_empty() {
+            parked.insert(parked_key(profile), out);
+        }
+    }
+    parked
+}
+
+/// Create or change the profile matching ids; its other keys stay, also the model and HDR ([`set_image`]).
 pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Settings) {
     profiles_mut(data).retain(|p| !p.as_table().is_some_and(is_placeholder));
     let index = match find(data, ids) {
@@ -347,7 +501,25 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Setti
         let name = format!("{name} ({})", ids[0]);
         profile.insert("name".into(), Value::String(name));
     }
-    profile.extend(Table::try_from(settings).expect("numbers and switches"));
+    let mut keys = Table::try_from(settings).expect("numbers, switches and names");
+    keys.remove("model");
+    keys.remove("hdr");
+    profile.extend(keys);
+}
+
+/// Set the model and HDR of the profile matching ids, for an lsfg-vk that takes them.
+pub fn set_image(data: &mut Table, ids: &[String], settings: Settings) {
+    let index = find(data, ids);
+    let profile = index.and_then(|index| profiles_mut(data)[index].as_table_mut());
+    let Some(profile) = profile else { return };
+    let model = match settings.model {
+        Model::Lsfg4 => "default",
+        Model::Lsfg3 => LSFG_3,
+    };
+    profile.insert("model".into(), model.into());
+    if settings.hdr != Hdr::of(profile) {
+        settings.hdr.write(profile);
+    }
 }
 
 /// Whether lsfg-vk may use FP16, which it may unless the file says no.

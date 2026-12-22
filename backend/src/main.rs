@@ -2,7 +2,7 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-//! DeckyLS - Lossless Scaling frame generation (official lsfg-vk 2.0) for the game you are playing.
+//! DeckyLS - Lossless Scaling frame generation (official lsfg-vk 2) for the game you are playing.
 //!
 //! lsfg-vk is a Vulkan layer that picks its profile by Steam App ID or executable and reloads its config file in
 //! running games. So DeckyLS only installs lsfg-vk and edits that file: no launch options, no environment variables.
@@ -13,6 +13,7 @@ mod config;
 mod games;
 mod install;
 mod service;
+mod shaders;
 mod status;
 
 use std::path::PathBuf;

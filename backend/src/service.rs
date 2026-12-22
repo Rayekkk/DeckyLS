@@ -4,23 +4,26 @@
 
 //! What the panel's calls do: the state it shows, and the changes of lsfg-vk's config file and of lsfg-vk itself.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 
+use dk::fs::{Json, write_json};
 use dk::plugin::{error, info, warn};
 use dk::rpc::{fail, ok};
 use dk::update::{Config, Updates};
 use dk::{Error, json};
+use serde::Deserialize;
 use serde_json::Value;
 
-use crate::config::Settings;
-use crate::{config, games, install, status};
+use crate::config::{Model, Parked, Settings, Takes};
+use crate::{config, games, install, shaders, status};
 
 const MAX_MULTIPLIER: i64 = 8; // lsfg-vk has no limit; past 8x a handheld's base frame rate is too low to be worth it
-/// How long a health check that failed or found a problem is shown before lsfg-vk is asked again.
+/// How long a health check that failed or found a problem is shown before lsfg-vk is asked again, and how long a
+/// conf.toml that could not be saved is left before the next try.
 const HEALTH_RETRY: Duration = Duration::from_secs(60);
 /// How long after its start, in seconds, a game may still be on its way to lsfg-vk (Proton, launchers).
 const JOIN_TIME: f64 = 60.0;
@@ -79,9 +82,12 @@ fn checked(settings: Settings) -> Result<Settings, &'static str> {
     })
 }
 
-/// A profile as the panel gets it.
-fn view(profile: &toml::Table) -> Value {
+/// A profile as the panel gets it. `lsfg4`: lsfg-vk takes LSFG 4.0 for a profile that names no model.
+fn view(profile: &toml::Table, lsfg4: bool) -> Value {
     let mut out = json!(Settings::of(profile));
+    if lsfg4 && !profile.contains_key("model") {
+        out["model"] = json!(Model::Lsfg4);
+    }
     out["name"] = json!(config::profile_name(profile));
     out["ids"] = json!(config::profile_ids(profile));
     out
@@ -89,7 +95,7 @@ fn view(profile: &toml::Table) -> Value {
 
 /// Every installed game with its settings (null = never set up), plus profiles that match no installed game
 /// (made by hand or by another tool), so they can be set up before they are started. The panel sorts them.
-fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
+fn library(games: &[games::Game], data: Option<&toml::Table>, lsfg4: bool) -> Vec<Value> {
     let mut entries = vec![];
     let mut matched = HashSet::new();
     for game in games {
@@ -99,7 +105,7 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
             matched.insert(index);
         }
         let settings = match (data, profile) {
-            (Some(d), Some(i)) => view(config::profile(d, i)),
+            (Some(d), Some(i)) => view(config::profile(d, i), lsfg4),
             _ => Value::Null,
         };
         entries.push(
@@ -116,10 +122,16 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
                 "" => &ids[0],
                 name => name,
             };
-            entries.push(json!({"appid": 0, "name": name, "ids": ids, "settings": view(profile)}));
+            let settings = view(profile, lsfg4);
+            entries.push(json!({"appid": 0, "name": name, "ids": ids, "settings": settings}));
         }
     }
     entries
+}
+
+/// Whether both are the same as text: a `nan` in the user's file is not equal to itself.
+fn same(a: &impl std::fmt::Debug, b: &impl std::fmt::Debug) -> bool {
+    format!("{a:?}") == format!("{b:?}")
 }
 
 /// Seconds since the epoch, as `status::Running::started` counts them.
@@ -154,17 +166,23 @@ pub struct Lsfg {
     version: String,
     config_path: PathBuf,
     manifest_path: PathBuf,
+    parked_path: PathBuf,
     pub updates: Updates,
     lock: tokio::sync::Mutex<()>,
     busy: RefCell<String>,
     /// The last failed change, shown in the panel until the next change succeeds.
     error: RefCell<String>,
+    /// When conf.toml could not be made to fit the installed lsfg-vk.
+    unfit: Cell<Option<Instant>>,
     manifest: RefCell<Option<install::Manifest>>,
+    /// As in parked.json.
+    parked: RefCell<Parked>,
     /// The panel asks for the state every 5 s; these change rarely, so they are worked out only when needed.
     health: RefCell<Option<Health>>,
     joined: RefCell<Option<Joined>>,
     games: games::Installed,
     rivals: status::Rivals,
+    shaders: shaders::Shaders,
 }
 
 impl Lsfg {
@@ -179,6 +197,7 @@ impl Lsfg {
         Self {
             config_path: config::config_path(&home),
             manifest_path: settings_dir.join("installed.json"),
+            parked_path: settings_dir.join("parked.json"),
             updates: Updates::new(config),
             home,
             plugin_dir,
@@ -187,28 +206,42 @@ impl Lsfg {
             lock: tokio::sync::Mutex::new(()),
             busy: RefCell::default(),
             error: RefCell::default(),
+            unfit: Cell::default(),
             manifest: RefCell::default(),
+            parked: RefCell::default(),
             health: RefCell::default(),
             joined: RefCell::default(),
             games: games::Installed::default(),
             rivals: status::Rivals::default(),
+            shaders: shaders::Shaders::default(),
         }
     }
 
-    /// The list of installed files written again when it was lost, so lsfg-vk can still be updated and removed.
+    /// The list of installed files written again when it was lost, so lsfg-vk can still be updated and removed, or
+    /// its version when an install was cut short and one release is there whole.
     fn recover(&self, releases: &[(&'static str, &str, &str)]) {
-        if !self.manifest(|m| m.files.is_empty()) {
+        let (known, listed) = self.manifest(|m| (m.version.clone(), m.files.clone()));
+        if !known.is_empty() && !listed.is_empty() {
             return;
         }
-        let Some((version, files)) = install::find_release(&self.home.join(".local"), releases)
+        let Some((version, found)) = install::find_release(&self.home.join(".local"), releases)
         else {
             return;
         };
+        if version.is_empty() && !listed.is_empty() {
+            return;
+        }
+        if install::has_new_keys(version) == Some(true)
+            && let Err(e) = self.refit(Takes::NEW, true)
+        {
+            return error!("could not finish installing lsfg-vk {version}: {e}");
+        }
+        let files = if listed.is_empty() { found } else { listed };
         match self.manifest(|m| m.save(version, files)) {
             Ok(()) => {
                 self.error.borrow_mut().clear();
                 info!(
-                    "found lsfg-vk {version} installed without a list of its files; wrote the list again"
+                    "found lsfg-vk {version} installed without a complete list of its files; wrote the list again"
                 );
             }
             Err(e) => error!("could not write the list of installed lsfg-vk files again: {e}"),
@@ -238,10 +271,35 @@ impl Lsfg {
             }
         }
         *self.manifest.borrow_mut() = Some(manifest);
+        self.open_parked();
         self.recover(install::RELEASES);
         let found = status::lossless_scaling(&self.home);
         // a file that cannot be read is reported by every state the panel gets
         let _ = self.load_config(&found.dll);
+    }
+
+    fn open_parked(&self) {
+        let validate = |v: &Value| dk::json::require_object(v);
+        let options = Json {
+            validate: Some(&validate),
+            ..Default::default()
+        };
+        let read = dk::fs::read_json(&self.parked_path, json!({}), &options).unwrap_or_else(|e| {
+            error!("the settings kept out of lsfg-vk's config cannot be read: {e}");
+            json!({})
+        });
+        let entries = read.as_object().into_iter().flatten();
+        *self.parked.borrow_mut() = entries
+            .filter_map(|(key, v)| Some((key.clone(), toml::Table::deserialize(v).ok()?)))
+            .collect();
+    }
+
+    fn save_parked(&self, parked: Parked) -> Result<(), Error> {
+        if !same(&*self.parked.borrow(), &parked) {
+            write_json(&self.parked_path, &json!(parked), &Json::default())?;
+            *self.parked.borrow_mut() = parked;
+        }
+        Ok(())
     }
 
     fn manifest<T>(&self, f: impl FnOnce(&mut install::Manifest) -> T) -> T {
@@ -301,22 +359,119 @@ impl Lsfg {
         attached
     }
 
-    /// conf.toml as it is on disk. An existing one is told first where Lossless Scaling (`dll`) is now, when it moved
-    /// to a library lsfg-vk does not look in: the games would not start until the next change in the panel.
+    /// Which versions of lsfg-vk have to take conf.toml now; `None` when somebody else's does not say its version. With
+    /// none installed, or DeckyLS's own cut short between two releases, it is all of them: any may come next.
+    fn takes(&self) -> Option<Takes> {
+        let managed = self.manifest(|m| (!m.files.is_empty()).then(|| m.version.clone()));
+        let none = managed.is_none() && install::find_cli(&self.home).is_empty();
+        if none || managed.as_deref() == Some("") {
+            return Some(Takes::BOTH);
+        }
+        let health = self.health.borrow();
+        let said = health.as_ref().and_then(|h| h.verdict.as_ref());
+        let said = said.map(|verdict| verdict.version.clone());
+        // both count: somebody may have unpacked another release over DeckyLS's
+        let new: Vec<bool> = [managed, said]
+            .into_iter()
+            .flatten()
+            .filter_map(|version| install::has_new_keys(&version))
+            .collect();
+        (!new.is_empty()).then(|| Takes {
+            old: new.contains(&false),
+            new: new.contains(&true),
+        })
+    }
+
+    /// Whether the DLL lsfg-vk uses has LSFG 4.0: the one conf.toml names, else the one found (`dll`).
+    fn lsfg4(&self, data: &toml::Table, dll: &str) -> bool {
+        let named = data["global"].get("dll").and_then(|v| v.as_str());
+        self.shaders.lsfg4(Path::new(named.unwrap_or(dll)))
+    }
+
+    /// Make data, as read from conf.toml, one that `takes` can use, with `change` made in it, and save it when that
+    /// makes a difference. An existing file is also told where Lossless Scaling (`dll`) is now, when it moved to a
+    /// library lsfg-vk does not look in: the games would not start until the next change in the panel. Says whether
+    /// it saved; after a failure data is what it was.
+    fn edit(
+        &self,
+        data: &mut toml::Table,
+        takes: Option<Takes>,
+        fill: bool,
+        dll: &str,
+        change: Option<impl FnOnce(&mut toml::Table)>,
+    ) -> Result<bool, Error> {
+        let mut new = data.clone();
+        let mut parked = self.parked.borrow().clone();
+        if takes.is_some() {
+            config::unpark(&mut new, &parked);
+        }
+        let asked = change.is_some();
+        if let Some(change) = change {
+            change(&mut new);
+        }
+        let moved = config::set_dll(&mut new, dll, &dk::steam::root(&self.home));
+        if let Some(takes) = takes {
+            let lsfg4 = self.lsfg4(&new, dll);
+            parked = config::park(&mut new, takes, lsfg4, fill);
+        }
+        let fits = same(data, &new) && same(&*self.parked.borrow(), &parked);
+        if !asked && (fits || !self.config_path.exists()) {
+            return Ok(false);
+        }
+        // what the file is about to lose is on disk first, so a kill between the writes loses no choice
+        let mut both = self.parked.borrow().clone();
+        for (key, keys) in &parked {
+            both.entry(key.clone()).or_default().extend(keys.clone());
+        }
+        self.save_parked(both)?;
+        config::save(&self.config_path, &mut new)?;
+        self.save_parked(parked)?;
+        if !asked && moved {
+            info!("Lossless Scaling is in another Steam library; lsfg-vk's config names it");
+        } else if !asked {
+            info!("lsfg-vk's config now fits the installed lsfg-vk and Lossless Scaling");
+        }
+        *data = new;
+        Ok(true)
+    }
+
+    /// Make conf.toml fit `takes`. One that cannot be read or written back is left: no lsfg-vk takes it either.
+    fn refit(&self, takes: Takes, fill: bool) -> Result<(), Error> {
+        let found = status::lossless_scaling(&self.home);
+        let unchanged = None::<fn(&mut toml::Table)>;
+        let done = config::load(&self.config_path)
+            .and_then(|mut data| self.edit(&mut data, Some(takes), fill, &found.dll, unchanged));
+        match done {
+            Err(e) if e.is_os() => Err(e),
+            Err(e) => {
+                warn!("lsfg-vk's config is left as it is: {e}");
+                Ok(())
+            }
+            Ok(_) => Ok(()),
+        }
+    }
+
+    /// conf.toml, made to fit the installed lsfg-vk first, with what the user chose in it even where lsfg-vk cannot
+    /// take that now.
     fn load_config(&self, dll: &str) -> Result<toml::Table, Error> {
         let mut data = config::load(&self.config_path)?;
-        // after a failed change the next one that succeeds writes it; trying every 5 s would fill the log
-        if self.error.borrow().is_empty()
-            && self.config_path.exists()
-            && config::set_dll(&mut data, dll, &dk::steam::root(&self.home))
-        {
-            match config::save(&self.config_path, &mut data) {
-                Ok(()) => {
-                    info!("Lossless Scaling is in another Steam library; lsfg-vk's config names it")
+        // after a failure not again every 5 s, which would fill the log
+        let waits = |at: Instant| at.elapsed() < HEALTH_RETRY && !self.error.borrow().is_empty();
+        if !self.unfit.get().is_some_and(waits) {
+            let unchanged = None::<fn(&mut toml::Table)>;
+            match self.edit(&mut data, self.takes(), false, dll, unchanged) {
+                Ok(saved) => {
+                    if self.unfit.take().is_some() && saved {
+                        self.error.borrow_mut().clear();
+                    }
                 }
-                Err(e) => self.save_failed(&e),
+                Err(e) => {
+                    self.unfit.set(Some(Instant::now()));
+                    self.save_failed(&e);
+                }
             }
         }
+        config::unpark(&mut data, &self.parked.borrow());
         Ok(data)
     }
 
@@ -348,7 +503,7 @@ impl Lsfg {
             "managed_version": managed_version,
             "busy": *self.busy.borrow(),
             "error": *self.error.borrow(),
-            "lossless_scaling": ls_status,
+            "lossless_scaling": &ls_status,
             "rivals": self.rivals.find(&self.plugin_dir),
             "config_error": "",
             "games": [],
@@ -361,8 +516,16 @@ impl Lsfg {
                 None
             }
         };
+        let new_keys = self.takes() == Some(Takes::NEW);
+        let lsfg4 = new_keys && data.as_ref().is_some_and(|d| self.lsfg4(d, &ls_status.dll));
+        state["new_keys"] = json!(new_keys);
+        state["lsfg4"] = json!(lsfg4);
         state["allow_fp16"] = json!(data.as_ref().is_none_or(config::allows_fp16));
-        state["games"] = json!(library(&self.games.get(&self.home).await?, data.as_ref()));
+        state["games"] = json!(library(
+            &self.games.get(&self.home).await?,
+            data.as_ref(),
+            lsfg4
+        ));
         let (appid, name) = shown;
         if *appid > 0 {
             let key = appid.to_string();
@@ -393,7 +556,7 @@ impl Lsfg {
                 "name": name.chars().take(128).collect::<String>(),
                 "ids": ids,
                 "running": running.is_some(),
-                "settings": profile.map_or(Value::Null, view),
+                "settings": profile.map_or(Value::Null, |p| view(p, lsfg4)),
                 "attached": attached,
             });
             if starting {
@@ -430,13 +593,10 @@ impl Lsfg {
             let home = self.home.clone();
             let found = dk::blocking(move || Ok(status::lossless_scaling(&home))).await?;
             let saved = config::load(&self.config_path).and_then(|mut data| {
-                change(&mut data);
-                let dll = &found.dll;
-                config::set_dll(&mut data, dll, &dk::steam::root(&self.home));
-                config::save(&self.config_path, &mut data)
+                self.edit(&mut data, self.takes(), false, &found.dll, Some(change))
             });
             match saved {
-                Ok(()) => {
+                Ok(_) => {
                     self.error.borrow_mut().clear();
                     info!("{what}");
                 }
@@ -460,7 +620,13 @@ impl Lsfg {
         let name: String = name.trim().chars().take(128).collect();
         let name = if name.is_empty() { &ids[0] } else { &name };
         let what = format!("profile {ids:?}: {}", json!(settings));
-        let set = |data: &mut toml::Table| config::set_profile(data, name, &ids, settings);
+        let new_keys = self.takes() == Some(Takes::NEW);
+        let set = |data: &mut toml::Table| {
+            config::set_profile(data, name, &ids, settings);
+            if new_keys {
+                config::set_image(data, &ids, settings);
+            }
+        };
         self.change(set, what, &shown).await
     }
 
@@ -532,6 +698,7 @@ impl Lsfg {
                 String::new()
             }
             Err(e) if e.is_os() || e.name() == install::INSTALL_ERROR => {
+                self.recover(install::RELEASES); // nothing may have been replaced yet
                 let msg = match e.is_os() {
                     true => format!("Could not install lsfg-vk: {}", e.shown()),
                     false => e.message().to_owned(),
@@ -556,6 +723,9 @@ impl Lsfg {
 
     /// Put the planned files in place of the ones installed before.
     fn place(&self, files: &[install::Planned]) -> Result<(), Error> {
+        // Until the end conf.toml is one that both the old files and the new ones take.
+        let old = self.takes().is_none_or(|takes| takes.old);
+        self.refit(Takes { old, new: true }, false)?;
         // Recorded before the first write, so an interrupted install can still be finished or removed.
         let mut planned = self.manifest(|m| m.files.clone());
         for (path, _, _) in files {
@@ -564,7 +734,7 @@ impl Lsfg {
                 planned.push(path);
             }
         }
-        self.manifest(|m| m.save(&m.version.clone(), planned.clone()))?;
+        self.manifest(|m| m.save("", planned.clone()))?;
         let written: Vec<String> = install::install(files)?
             .iter()
             .map(|p| p.to_string_lossy().into_owned())
@@ -582,6 +752,7 @@ impl Lsfg {
             .cloned()
             .chain(stale.into_iter().map(|(p, _)| p))
             .collect();
+        self.refit(Takes::NEW, true)?;
         self.manifest(|m| m.save(install::LSFG_VERSION, kept))?;
         info!(
             "installed lsfg-vk {} ({} files)",
