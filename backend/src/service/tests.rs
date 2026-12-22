@@ -1152,6 +1152,88 @@ fn a_game_set_up_between_two_releases_keeps_its_settings() {
     );
 }
 
+/// An install that failed after its last program was replaced has the settings for 2.1 at once, not after a restart.
+#[test]
+fn an_install_that_fails_at_the_end_is_finished() {
+    let hash = |version: &str| dk::fs::sha256(version.as_bytes());
+    let hashes = [("2.0.0", hash("2.0.0")), ("2.1.0", hash("2.1.0"))];
+    let of = |(version, sha): &'static (&'static str, String)| {
+        PROGRAMS.map(|name| (*version, name, sha.as_str()))
+    };
+    let releases = Box::leak(Box::new(hashes))
+        .iter()
+        .flat_map(of)
+        .collect::<Vec<_>>();
+    let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+    fault::record();
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    let steps = fault::steps().len();
+    fault::clear();
+    let mut finished = 0;
+    for step in 0..steps {
+        let (dir, lsfg, plugin) = installed("2.0.0", BEFORE);
+        fault::fail_at_step(step, fault::ENOSPC);
+        let result = lsfg.place_or_recover(&planned(&dir, "2.1.0"), &releases);
+        fault::clear();
+        if result.is_ok() || program_versions(&dir) != ["2.1.0"; 3] {
+            continue;
+        }
+        finished += 1;
+        assert_eq!(shown(&plugin)["managed_version"], "2.1.0", "step {step}");
+        assert_eq!(text_of(&dir), after(), "step {step}");
+    }
+    assert!(finished > 0);
+}
+
+/// With the files gone nothing would take 2.1's keys out any more, and the lsfg-vk of an older DeckyLS refuses them.
+#[test]
+fn lsfg_vk_stays_when_its_keys_cannot_be_taken_out() {
+    let start = || {
+        let (dir, _, plugin) = installed("2.1.0", "version = 2\n");
+        put_dll(&dir, true);
+        set_image(&plugin, "lsfg-3.1", "hdr10");
+        (dir, plugin)
+    };
+    let (_dir, plugin) = start();
+    fault::record();
+    plugin.call("remove_lsfg", vec![]).unwrap();
+    let steps = fault::steps().len();
+    fault::clear();
+    let mut stopped = 0;
+    for step in 0..steps {
+        let (dir, plugin) = start();
+        fault::fail_at_step(step, fault::ENOSPC);
+        let reply = plugin.call("remove_lsfg", vec![]).unwrap();
+        fault::clear();
+        if takes("2.0.0", &text_of(&dir)) {
+            continue;
+        }
+        stopped += 1;
+        let error = reply["error"].as_str().unwrap();
+        assert!(
+            error.starts_with("Could not remove lsfg-vk: "),
+            "step {step}: {reply}"
+        );
+        assert_eq!(program_versions(&dir), ["2.1.0"; 3]);
+        assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+        assert!(
+            takes("2.0.0", &text_of(&dir)) && !dir.join("home/.local").join(PROGRAMS[0]).exists()
+        );
+    }
+    assert!(stopped > 0);
+
+    // a file DeckyLS cannot read or write back is no reason to keep lsfg-vk
+    for conf in [
+        "version = 1\n",
+        "version = 2\n[[profile]]\nactive_in = '10'\nmodel = 'x'\nflow_scale = nan\n",
+    ] {
+        let (dir, _lsfg, plugin) = installed("2.1.0", conf);
+        assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+        assert!(!dir.join("home/.local").join(PROGRAMS[0]).exists());
+        assert_eq!(text_of(&dir), conf);
+    }
+}
+
 /// lsfg-vk's own guide says to unpack a release over the old one.
 #[test]
 fn another_release_unpacked_over_deckylss_is_told_at_the_start() {

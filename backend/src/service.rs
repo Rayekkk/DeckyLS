@@ -705,7 +705,17 @@ impl Lsfg {
         *self.busy.borrow_mut() = "Installing lsfg-vk…".into();
         let prefix = self.home.join(".local");
         let planned = dk::blocking(move || install::plan(&archive, &prefix)).await?;
-        self.place(&planned)
+        self.place_or_recover(&planned, install::RELEASES)
+    }
+
+    /// [`Self::place`]; when it fails after all the programs were replaced, the list says so and the panel's next poll
+    /// makes the settings for them.
+    fn place_or_recover(
+        &self,
+        files: &[install::Planned],
+        releases: &[(&'static str, &str, &str)],
+    ) -> Result<(), Error> {
+        self.place(files).inspect_err(|_| self.recover(releases))
     }
 
     /// Put the planned files in place of the ones installed before.
@@ -796,40 +806,44 @@ impl Lsfg {
         Ok(())
     }
 
+    /// Delete the lsfg-vk files DeckyLS installed, or say which stay.
+    fn remove_files(&self) -> Result<(), Error> {
+        let files = self.manifest(|m| m.files.clone());
+        if !files.is_empty()
+            && let Err(e) = self.set_aside()
+        {
+            if e.is_os() {
+                return Err(e); // without the files nothing would take 2.1's keys out later
+            }
+            warn!("lsfg-vk's config is left as it is: {e}");
+        }
+        let failed = install::uninstall(&files);
+        let Some((path, reason)) = failed.first() else {
+            self.manifest(install::Manifest::clear)?;
+            self.error.borrow_mut().clear();
+            info!("removed lsfg-vk ({} files)", files.len());
+            return Ok(());
+        };
+        // still recorded, so pressing the button again finishes the job
+        let paths = failed.iter().map(|(p, _)| p.clone()).collect();
+        self.manifest(|m| m.save(&m.version.clone(), paths))?;
+        let base = path.rsplit('/').next().unwrap_or("");
+        *self.error.borrow_mut() = format!(
+            "Could not remove {} lsfg-vk file(s), such as {base}: {reason}",
+            failed.len()
+        );
+        error!(
+            "could not remove {} lsfg-vk file(s): {failed:?}",
+            failed.len()
+        );
+        Ok(())
+    }
+
     /// Remove the lsfg-vk files DeckyLS installed. The config file stays: it is the user's settings.
     pub async fn remove_lsfg(self: Rc<Self>, shown: Shown) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
-            let files = self.manifest(|m| m.files.clone());
-            if !files.is_empty()
-                && let Err(e) = self.set_aside()
-            {
-                warn!("lsfg-vk's config is left as it is: {e}");
-            }
-            let failed = install::uninstall(&files);
-            let result = match failed.first() {
-                Some((path, reason)) => {
-                    let paths = failed.iter().map(|(p, _)| p.clone()).collect();
-                    self.manifest(|m| m.save(&m.version.clone(), paths))
-                        .map(|()| {
-                            // still recorded, so pressing the button again finishes the job
-                            let base = path.rsplit('/').next().unwrap_or("");
-                            *self.error.borrow_mut() = format!(
-                                "Could not remove {} lsfg-vk file(s), such as {base}: {reason}",
-                                failed.len()
-                            );
-                            error!(
-                                "could not remove {} lsfg-vk file(s): {failed:?}",
-                                failed.len()
-                            );
-                        })
-                }
-                None => self.manifest(install::Manifest::clear).map(|()| {
-                    self.error.borrow_mut().clear();
-                    info!("removed lsfg-vk ({} files)", files.len());
-                }),
-            };
-            if let Err(e) = result {
+            if let Err(e) = self.remove_files() {
                 *self.error.borrow_mut() = format!("Could not remove lsfg-vk: {}", e.shown());
                 error!("removing lsfg-vk failed: {e}");
             }

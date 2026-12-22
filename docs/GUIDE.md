@@ -134,11 +134,12 @@ Proton, and what the panel says. [CHANGELOG.md](../CHANGELOG.md) lists the chang
 its ZIP to your Downloads folder, checked against GitHub's size and SHA-256, and opens Decky's install window;
 confirm it to update. lsfg-vk and your
 game settings stay as they are. When a release comes with a newer lsfg-vk, the **lsfg-vk** section offers
-**Update lsfg-vk to …**.
+**Update lsfg-vk to …**. Before you press it, also close games you started outside Steam: DeckyLS does not see those.
 
 **Going back to an older DeckyLS, such as 1.1.0:** close your games and press **Remove lsfg-vk** first, then install the older DeckyLS and let it install its
 own lsfg-vk. lsfg-vk 2.0.0 refuses the whole config file when it finds the model or HDR settings in it; **Remove
-lsfg-vk** takes them out and keeps them for the next time, but not while a game runs with lsfg-vk.
+lsfg-vk** takes them out and keeps them for the next time, but not while a game runs with lsfg-vk. Non-Steam games you change in
+the older version start with the default model and without HDR after you update again.
 
 ### Uninstalling
 
@@ -161,7 +162,10 @@ demo.
 The config files DeckyLS writes for 192 combinations of the panel's settings, with every model, HDR format and switch,
 were checked with the `lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
 
-Not tested yet: LSFG 4.0 and HDR chosen in the panel, the update from lsfg-vk 2.0.0 on a console, whole play
+lsfg-vk 2.1.0 was checked on the Legion Go 2: the update from 2.0.0, Katana ZERO at 2× and 3× with the model switched
+between LSFG 3.1 and 4.0 while it ran, and Ori and the Will of the Wisps in HDR10 with both models, without errors.
+
+Not tested yet: how right the HDR colors look, a game that uses scRGB, whole play
 sessions of non-Steam and native Linux games, Lossless Scaling on an SD card, and Linux systems other than SteamOS.
 
 Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. The backend's automated
