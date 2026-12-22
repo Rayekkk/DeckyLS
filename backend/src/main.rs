@@ -1250,10 +1250,7 @@ pub(crate) mod tests {
         let answer = plugin.call("remove_lsfg", vec![]).unwrap();
         assert_eq!(answer["ok"], true);
         let wrong = plugin.call("set_profile", vec![]).unwrap();
-        assert_eq!(
-            wrong["error"],
-            "Unexpected error (TypeError). Details are in the Decky log."
-        );
+        assert_eq!(wrong["error"], dk::rpc::UNEXPECTED);
     }
 
     #[test]
