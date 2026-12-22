@@ -9,6 +9,7 @@ All notable changes to DeckyLS, newest first.
 - **Games:** choose the model of each game, LSFG 3.1 or LSFG 4.0. LSFG 4.0 needs less GPU time than 3.1 at 3× and 4× and
   more at 2×, and has no performance mode. It can be chosen when your Lossless Scaling files have it.
 - **Games:** HDR for each game, Off, scRGB or HDR10, for games that run in HDR.
+- **Updates:** **Update channel** in About, Stable or Beta. Beta also offers test versions before their full release.
 
 ### 🔧 Changed
 

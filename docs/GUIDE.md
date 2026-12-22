@@ -136,6 +136,10 @@ confirm it to update. lsfg-vk and your
 game settings stay as they are. When a release comes with a newer lsfg-vk, the **lsfg-vk** section offers
 **Update lsfg-vk to …**. Before you press it, also close games you started outside Steam: DeckyLS does not see those.
 
+**Update channel** says which versions are offered: **Stable**, the default, only full releases; **Beta** also test
+versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a
+newer full release is out.
+
 **Going back to an older DeckyLS, such as 1.1.0:** close your games and press **Remove lsfg-vk** first, then install the older DeckyLS and let it install its
 own lsfg-vk. lsfg-vk 2.0.0 refuses the whole config file when it finds the model or HDR settings in it; **Remove
 lsfg-vk** takes them out and keeps them for the next time, but not while a game runs with lsfg-vk. Non-Steam games you change in

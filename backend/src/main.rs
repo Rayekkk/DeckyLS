@@ -22,6 +22,7 @@ use std::rc::Rc;
 use dk::json;
 use dk::plugin::{Plugin, info};
 use dk::rpc::{Boundary, Ready, TypedMethods, on};
+use dk::update::Channel;
 
 use service::Lsfg;
 
@@ -82,20 +83,22 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
             &rpc,
             "check_for_updates",
             &[],
-            &[],
-            on(
-                &lsfg,
-                |s, ()| async move { Ok(s.updates.check(true).await) },
-            ),
+            &[("channel", json!("stable"))],
+            on(&lsfg, |s, (channel,): (Channel,)| async move {
+                Ok(s.updates.check_in(channel, true).await)
+            }),
         )
         .rpc(
             &rpc,
             "perform_update",
             &["expected_version"],
-            &[],
-            on(&lsfg, |s, (expected,): (String,)| async move {
-                Ok(s.updates.download(&expected).await)
-            }),
+            &[("channel", json!("stable"))],
+            on(
+                &lsfg,
+                |s, (expected, channel): (String, Channel)| async move {
+                    Ok(s.updates.download_from(channel, &expected).await)
+                },
+            ),
         )
         .on_main(move || async move {
             boot.start();

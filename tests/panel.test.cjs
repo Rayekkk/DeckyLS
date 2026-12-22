@@ -457,14 +457,14 @@ test('frontend panel', async () => {
     await settle();
     tree = h.render({ updates });
     all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Check for updates').props.onClick();
-    assert.deepEqual(h.calls.at(-1).args, []);
+    assert.deepEqual(h.calls.at(-1).args, ['stable']);
     h.answer('check_for_updates', { ok: true, current_version: '0.1.0', latest_version: '0.6.0', update_available: true,
       download_available: true, asset_name: 'DeckyLS-0.6.0.zip', size: 1048576 });
     await settle();
     tree = h.render({ updates });
     assert.equal(find(tree, 'Field', 'Update available').props.description, 'Version 0.6.0 (1.0 MB).');
     all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Update to 0.6.0').props.onClick();
-    assert.deepEqual(h.calls.at(-1).args, ['0.6.0']);
+    assert.deepEqual(h.calls.at(-1).args, ['0.6.0', 'stable']);
     h.answer('perform_update', { ok: true, path: '/home/deck/Downloads/DeckyLS-0.6.0.zip', plugin: 'X', version: '0.6.0', sha256: 'x' });
     await settle();
     tree = h.render({ updates });
@@ -479,6 +479,30 @@ test('frontend panel', async () => {
     plugin.onDismount();
     await updates.run('check');
     assert.equal(h.calls.length, asked, 'an unloaded plugin sends nothing');
+  }
+
+  // The update channel chosen in About goes with every check and download.
+  {
+    const h = panel();
+    const updates = h.exports.default().content.props.updates;
+    const newer = latest_version => ({ ok: true, current_version: '0.1.0', latest_version, update_available: true, download_available: true });
+    const args = name => h.calls.filter(c => c.name === name).map(c => c.args);
+    const update = version => all(h.render({ updates })).find(n => n.type === 'ButtonItem' && n.props.children === `Update to ${version}`).props.onClick();
+    h.render({ updates });
+    await settle();
+    h.respond('get_state', base);
+    h.answer('check_for_updates', newer('0.6.0'));
+    await settle();
+    find(h.render({ updates }), 'Field', 'About').props.onActivate();
+    update('0.6.0');
+    h.answer('perform_update', { ok: false, error: 'The disk is full.' });
+    await settle();
+    find(h.render({ updates }), 'DropdownItem', 'Update channel').props.onChange({ data: 'beta' });
+    h.answer('check_for_updates', newer('0.7.0-pre.1'));
+    await settle();
+    update('0.7.0-pre.1');
+    assert.deepEqual(args('check_for_updates'), [['stable'], ['beta']]);
+    assert.deepEqual(args('perform_update'), [['0.6.0', 'stable'], ['0.7.0-pre.1', 'beta']]);
   }
 
   // What the panel says about lsfg-vk itself and about other tools' part in it.

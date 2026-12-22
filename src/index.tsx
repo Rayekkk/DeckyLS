@@ -8,7 +8,7 @@ import {
   ToggleField,
 } from "@decky/ui";
 import { FC, ReactNode, useCallback, useEffect, useState } from "react";
-import { AboutPage, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
+import { AboutPage, UpdateChannel, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { Result } from "@rayek/deckykit/frontend/result";
 import { runningApp } from "@rayek/deckykit/frontend/steamInternals";
 import {
@@ -59,8 +59,8 @@ const setFp16 = callable<[boolean, ...GameArgs], Result<State>>("set_fp16");
 const installLsfg = callable<GameArgs, Result<State>>("install_lsfg");
 const removeLsfg = callable<GameArgs, Result<State>>("remove_lsfg");
 const resetConfig = callable<GameArgs, Result<State>>("reset_config");
-const checkUpdates = callable<[], UpdateCheck>("check_for_updates");
-const performUpdate = callable<[string], UpdateDownload>("perform_update");
+const checkUpdates = callable<[channel?: UpdateChannel], UpdateCheck>("check_for_updates");
+const performUpdate = callable<[version: string, channel?: UpdateChannel], UpdateDownload>("perform_update");
 
 // A new game's settings: lsfg-vk's own defaults, except performance mode, which suits handheld GPUs, and the model that
 // has it.
@@ -450,7 +450,7 @@ const LsIcon = () => (
 
 export default definePlugin(() => {
   // The updater belongs to the plugin, not the panel: closing the menu keeps a check or download going.
-  const updates = new UpdateController({ check: checkUpdates, download: performUpdate }, "deckyls");
+  const updates = new UpdateController({ check: checkUpdates, download: performUpdate, channels: true }, "deckyls");
   updates.watch();
   return {
     name: "DeckyLS",
