@@ -2,7 +2,7 @@
 
 All notable changes to DeckyLS, newest first.
 
-## [Unreleased]
+## [2.0.0] - Unreleased
 
 ### ✨ Added
 
@@ -14,29 +14,24 @@ All notable changes to DeckyLS, newest first.
 
 ### 🔧 Changed
 
-- **lsfg-vk:** version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
-  running; every game stays on LSFG 3.1 with its settings. lsfg-vk is not installed while a game has it loaded, nor when its
-  config file cannot be saved, and it is not removed then either.
-- **Panel:** the message of an unexpected error no longer names an internal error type.
-- **Panel:** when lsfg-vk's config file gives no version or is not plain text, the message says so in plain words.
+**lsfg-vk**
 
-### 🐛 Fixed
+- Version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
+  running; every game stays on LSFG 3.1 with its settings.
+- lsfg-vk is not installed while a game has it loaded, nor when its config file cannot be saved, and it is not removed
+  then either.
 
-- **Games:** a setting written by hand in lsfg-vk's config file shows as lsfg-vk reads it (`1` as on), and one of a kind
-  lsfg-vk refuses as its default, so the game's other settings can be changed in the panel again.
-- **lsfg-vk:** when you unpacked another release over the one DeckyLS installed, the panel shows the right version after a
-  restart, and a newer one is not offered as an update.
-- **lsfg-vk:** a damaged version number in DeckyLS's list of installed files can no longer make it forget the files.
+**Panel**
 
-## [2.0.0] - 2026-12-15
+- When lsfg-vk's config file cannot be read, gives no version or is not plain text, the message says so in plain words.
+- The message of an unexpected error no longer names an internal error type.
 
-### 🔧 Changed
+**Plugin**
 
-- **Plugin:** the license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
-- **Plugin:** the backend is a native program instead of Python. Settings, installed lsfg-vk files and every
-  function in the panel stay as they were.
-- **Plugin:** when lsfg-vk's config file cannot be read, the reason in the panel is worded differently.
-- **Plugin:** offered for x86_64 devices only, the only ones lsfg-vk runs on.
+- The license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
+- The backend is a native program instead of Python. Settings, installed lsfg-vk files and every function in the panel
+  stay as they were.
+- Offered for x86_64 devices only, the only ones lsfg-vk runs on.
 
 ### 🐛 Fixed
 
@@ -46,6 +41,8 @@ All notable changes to DeckyLS, newest first.
   restarts; lsfg-vk is asked again after a minute.
 - When DeckyLS's list of the lsfg-vk files it installed is lost or damaged, the list is made again, so lsfg-vk can
   still be updated and removed. Another version or build of lsfg-vk is still left alone.
+- When you unpacked another release of lsfg-vk over the one DeckyLS installed, the panel shows the right version after a
+  restart, and a newer one is not offered as an update.
 - While lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the whole log
   since the game started.
 - A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
@@ -54,6 +51,8 @@ All notable changes to DeckyLS, newest first.
 
 **Games**
 
+- A setting written by hand in lsfg-vk's config file shows as lsfg-vk reads it (`1` as on), and one of a kind lsfg-vk
+  refuses as its default, so the game's other settings can be changed in the panel again.
 - Frame generation works with Lossless Scaling on an SD card or in another Steam library, also when it is moved there
   after the games were set up.
 - The status of a game that is still starting says that lsfg-vk has yet to join it, instead of asking for a restart.
