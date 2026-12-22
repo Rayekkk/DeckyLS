@@ -2,6 +2,9 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
+// rollup's TypeScript plugin drops tsconfig's files outside src/, so the build finds these globals only from here.
+/// <reference path="../node_modules/@rayek/deckykit/frontend/steam.d.ts" />
+
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import {
   DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SliderField, staticClasses,
@@ -160,8 +163,8 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
     const now = queue.get();
     setOpened(o => o === "read" || (now.state && !now.error) ? "read" : "failed");
   }), []);
-  // Decky unmounts the panel when the Quick Access Menu closes (checked on Decky 3.3.1), which ends the polling;
-  // a change still waiting for its slider to settle is sent then instead of dropped.
+  // Decky unmounts the panel when the Quick Access Menu closes, which ends the polling; a change still
+  // waiting for its slider to settle is sent then instead of dropped.
   useEffect(() => {
     void refresh();
     const timer = setInterval(() => void refresh(), REFRESH_MS);
