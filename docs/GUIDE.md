@@ -16,8 +16,8 @@ for the running game and tells you whether frame generation really runs.
 |---|---|
 | **One-tap setup** | Installs the official lsfg-vk 2.1.0 from its author's site and checks it against a pinned hash |
 | **One menu** | Frame generation **Off / 2× – 8×**, flow scale and performance mode for the game you are playing |
-| **Model and HDR** | LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for a game that runs in HDR |
-| **Compatibility options** | Folded away until a game needs them: **Force V-Sync** and **Keep the game's buffer count**, plus a global **Half precision (FP16)** switch |
+| **Model and HDR** | LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for an HDR game that has problems |
+| **Compatibility options** | Folded away until a game needs them: **Force V-Sync**, **Keep the game's buffer count** and **HDR**, plus a global **Half precision (FP16)** switch |
 | **All your games** | Every installed game in alphabetical order, Steam and non-Steam, with an On / Off switch to prepare it before you start it |
 | **Live changes** | The multiplier, flow scale, model, performance mode and HDR reach the running game within a second |
 | **No launch options** | Your games' launch options stay untouched, so other launch-option tools keep working |
@@ -78,9 +78,10 @@ and **LSFG 4.0** cannot be chosen: update Lossless Scaling, or choose the branch
 Properties → Betas**. A game set to 4.0 whose files lose it, for example after a change of branch, runs on 3.1 until they
 are back; your choice is kept.
 
-**HDR** is only for a game with HDR turned on, and has to be the format the game sends: **scRGB** or **HDR10**. lsfg-vk cannot
-tell on SteamOS. If you do not know it, try both and keep the one with the right colors. **Off** is for every other
-game. **Custom** shows when the config file has another pair of `color_space` and `transfer_function`, written by hand.
+**HDR** is under **Compatibility options**. Use it only when a game with HDR turned on has problems with frame generation:
+choose the format the game sends, **scRGB** or **HDR10**, or try both, since lsfg-vk cannot tell on SteamOS. It changes only
+how the added frames are calculated, and most games look the same with every choice. **Off** is for every other game.
+**Custom** shows when the config file has another pair of `color_space` and `transfer_function`, written by hand.
 
 ### Games
 
@@ -117,7 +118,7 @@ the official store stay installed, but get no update offers while it is selected
 | "lsfg-vk is already installed by something else" | DeckyLS uses that installation. Remove it with the tool that installed it if you want DeckyLS to manage lsfg-vk |
 | "…conf.toml cannot be read…" or "…is not an lsfg-vk 2 configuration…" | Press **Reset config file** under the message. DeckyLS starts a new file and keeps the old one next to it as `conf.toml.bak-deckyls`. Coming from Decky LSFG-VK, also remove `~/lsfg %command%` from your games' launch options |
 | "LSFG 4.0 is not in your Lossless Scaling files…" | Let Steam update Lossless Scaling on the **lsfg-vk** branch; see [Model and HDR](#model-and-hdr). The game runs on LSFG 3.1 until then. If your `conf.toml` has a `dll` line of your own, that file is the one that counts: replace it or remove the line |
-| Wrong colors, too dark or washed out, with frame generation in an HDR game | Try the other **HDR** format. In a game without HDR choose **Off** |
+| Wrong colors, too dark or washed out, with frame generation in an HDR game | Try the formats under **Compatibility options → HDR**. In a game without HDR choose **Off** |
 | "Close the game first." | A running game still has the old lsfg-vk loaded, which cannot read the new settings. Close every game, then install or update lsfg-vk |
 | The **lsfg-vk** section shows a health-check report instead of **Healthy** | Follow what it says; it comes from lsfg-vk's own `lsfg-vk-cli healthcheck` |
 | Ghosting or wobbly edges | Raise **Flow scale**, turn off **Performance mode**, or raise the base frame rate |
@@ -167,9 +168,10 @@ The config files DeckyLS writes for 192 combinations of the panel's settings, wi
 were checked with the `lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
 
 lsfg-vk 2.1.0 was checked on the Legion Go 2: the update from 2.0.0, Katana ZERO at 2× and 3× with the model switched
-between LSFG 3.1 and 4.0 while it ran, and Ori and the Will of the Wisps in HDR10 with both models, without errors.
+between LSFG 3.1 and 4.0 while it ran, and Ori and the Will of the Wisps in HDR10 with both models, without errors. In
+Marvel's Spider-Man Remastered in HDR10 both models looked equally good to me, and all three HDR choices the same.
 
-Not tested yet: how right the HDR colors look, a game that uses scRGB, whole play
+Not tested yet: a game that uses scRGB, whole play
 sessions of non-Steam and native Linux games, Lossless Scaling on an SD card, and Linux systems other than SteamOS.
 
 Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. The backend's automated

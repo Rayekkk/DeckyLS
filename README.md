@@ -28,7 +28,7 @@
 |---|---|
 | **[lsfg-vk setup](docs/GUIDE.md#using-deckyls)** | Install the official, unmodified lsfg-vk 2.1.0 from its author's site with one button, checked against a pinned hash |
 | **[2× to 8× per game](docs/GUIDE.md#the-running-game)** | Set the multiplier, flow scale and performance mode for the game you are playing. These changes reach the running game within a second |
-| **[Model and HDR per game](docs/GUIDE.md#model-and-hdr)** | Choose LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for a game that runs in HDR |
+| **[Model and HDR per game](docs/GUIDE.md#model-and-hdr)** | Choose LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for an HDR game that has problems |
 | **[All your games](docs/GUIDE.md#games)** | See every installed game, Steam and non-Steam, in one list, and turn one **On** before you start it |
 | **[Status](docs/GUIDE.md#the-running-game)** | See whether frame generation really runs in the game, and what to do when it does not |
 | **[No launch options](docs/GUIDE.md#how-it-works)** | Keep your games' launch options as they are, so other tools that use them keep working |

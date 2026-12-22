@@ -329,14 +329,6 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                         : "A lighter model; recommended on handhelds."}
                       onChange={v => save(profile, { ...s, performance_mode: v })} />
                   </PanelSectionRow>
-                  {state.new_keys && (
-                    <PanelSectionRow>
-                      <DropdownItem label="HDR" disabled={disabled} selectedOption={s.hdr}
-                        rgOptions={s.hdr === "custom" ? [...HDR, { data: "custom", label: "Custom" }] : HDR}
-                        description="Only for a game with HDR turned on. Choose the format the game uses; if you do not know it, try both and keep the one with the right colors."
-                        onChange={o => save(profile, { ...s, hdr: o.data })} />
-                    </PanelSectionRow>
-                  )}
                 </>
               )}
               <PanelSectionRow>
@@ -368,6 +360,14 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                       These two apply the next time the game starts.
                     </div>
                   </PanelSectionRow>
+                  {state.new_keys && (
+                    <PanelSectionRow>
+                      <DropdownItem label="HDR" disabled={disabled} selectedOption={s.hdr}
+                        rgOptions={s.hdr === "custom" ? [...HDR, { data: "custom", label: "Custom" }] : HDR}
+                        description="Use only if an HDR game has problems with frame generation: choose the format the game uses, or try both. Most games look the same with every choice."
+                        onChange={o => save(profile, { ...s, hdr: o.data })} />
+                    </PanelSectionRow>
+                  )}
                 </>
               )}
             </>

@@ -203,6 +203,8 @@ test('frontend panel', async () => {
       await settle();
       h.respond('get_state', { ...game({ ...on, ...settings }), ...state });
       await settle();
+      assert.equal(find(h.render(), 'DropdownItem', 'HDR'), undefined, 'HDR is one of the compatibility options');
+      all(h.render()).find(n => n.type === 'ButtonItem' && n.props.children === 'Compatibility options').props.onClick();
       const tree = h.render();
       return { h, model: find(tree, 'DropdownItem', 'Model')?.props, hdr: find(tree, 'DropdownItem', 'HDR')?.props,
         performance: find(tree, 'ToggleField', 'Performance mode').props };
@@ -213,6 +215,7 @@ test('frontend panel', async () => {
     let { h, model, hdr, performance } = await shown();
     assert.deepEqual([labels(model), model.selectedOption, off(model)], [['LSFG 3.1', 'LSFG 4.0'], 'lsfg-3.1', false]);
     assert.deepEqual([labels(hdr), hdr.selectedOption], [['Off', 'scRGB', 'HDR10'], 'off']);
+    assert.match(hdr.description, /^Use only if an HDR game has problems/);
     model.onChange({ data: 'lsfg-4.0' });
     performance = find(h.render(), 'ToggleField', 'Performance mode').props;
     assert.deepEqual([off(performance), performance.checked], [true, true], 'off limits at once, its value kept');
