@@ -24,7 +24,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }
-toml = { version = "0.9", default-features = false, features = ["std", "parse", "serde", "preserve_order"] }
+toml = { version = "0.9", default-features = false, features = ["std", "parse", "display", "serde", "preserve_order"] }
 
 [dev-dependencies]
 # dk::fs::fault and dk::steam::fake

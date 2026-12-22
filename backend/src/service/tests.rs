@@ -316,9 +316,62 @@ fn settings_are_checked_and_flow_rounded_to_two_decimals() {
     assert!(!ids(&["1"; 9]));
 }
 
+/// The panel sends every setting back with a change of one: those written by hand must survive that.
+#[test]
+fn a_change_of_one_setting_keeps_the_others_as_lsfg_vk_reads_them() {
+    let (dir, plugin) = set_up();
+    let conf = dir.join("home/.config/lsfg-vk/conf.toml");
+    std::fs::create_dir_all(conf.parent().unwrap()).unwrap();
+    let text = "version = 2\n[global]\nallow_fp16 = 0\n[[profile]]\nname = 'G'\nactive_in = '10'\nmultiplier = 3.0\n\
+                flow_scale = nan\nperformance_mode = 1\noverride_present_mode = 0\n";
+    std::fs::write(&conf, text).unwrap();
+    let state = plugin
+        .call("get_state", vec![json!(10), json!("G")])
+        .unwrap()["state"]
+        .clone();
+    assert_eq!(state["allow_fp16"], false);
+    let shown = &state["game"]["settings"];
+    let mut settings = settings_json(shown["multiplier"].clone(), shown["flow_scale"].clone());
+    for key in ["performance_mode", "override_present_mode"] {
+        settings[key] = shown[key].clone();
+    }
+    settings["preserve_swapchain_image_count"] = json!(true);
+    let answer = plugin
+        .call("set_profile", vec![json!(["10"]), json!("G"), settings])
+        .unwrap();
+    assert_eq!(answer["ok"], true, "{answer}");
+    assert_eq!(
+        std::fs::read_to_string(&conf).unwrap(),
+        "version = 2\n\n[global]\nallow_fp16 = 0\n\n[[profile]]\nname = \"G\"\nactive_in = \"10\"\nmultiplier = 3\n\
+         flow_scale = 1.0\nperformance_mode = true\noverride_present_mode = false\n\
+         preserve_swapchain_image_count = true\n"
+    );
+}
+
+#[test]
+fn ids_and_app_ids_that_name_no_game_change_and_show_nothing() {
+    let (dir, plugin) = set_up();
+    for ids in [json!([]), json!([""]), json!(vec!["1"; 9])] {
+        let settings = settings_json(json!(2), json!(1));
+        let refused = plugin
+            .call("set_profile", vec![ids, json!("G"), settings])
+            .unwrap();
+        assert_eq!(refused["ok"], false);
+        assert_eq!(refused["error"], INVALID);
+        assert_eq!(refused["state"]["games"], json!([]));
+    }
+    assert_eq!(files_in(&dir.join("home")), vec![]);
+    for appid in [0, -1] {
+        let state = plugin.call("get_state", vec![json!(appid), json!("G")]);
+        let state = state.unwrap()["state"].clone();
+        assert_eq!(state["game"], Value::Null, "{appid}");
+        assert_eq!(state["config_error"], "");
+    }
+}
+
 /// The panel's code never sends these; the config file stays as it is.
 #[test]
-fn arguments_of_a_wrong_type_change_nothing() {
+fn arguments_of_a_wrong_type_or_number_change_nothing() {
     let (dir, plugin) = set_up();
     let mut extra = settings_json(json!(2), json!(1));
     extra["x"] = json!(1);
@@ -330,10 +383,18 @@ fn arguments_of_a_wrong_type_change_nothing() {
         set(missing),
         set(settings_json(json!(2.0), json!(1))),
         set(settings_json(json!(true), json!(1))),
+        (
+            "set_profile",
+            vec![json!(["10"]), json!(5), settings_json(json!(2), json!(1))],
+        ),
         ("set_profile", vec![]),
         ("set_fp16", vec![json!("no")]),
         ("remove_profile", vec![json!("10")]),
         ("get_state", vec![json!(5.0)]),
+        ("get_state", vec![json!(true), json!(["odd"])]),
+        ("get_state", vec![json!(1), json!("a"), json!(3)]),
+        ("perform_update", vec![]),
+        ("check_for_updates", vec![json!(1)]),
     ] {
         let answer = plugin.call(method, args).unwrap();
         assert_eq!(answer, json!({"ok": false, "error": dk::rpc::UNEXPECTED}));

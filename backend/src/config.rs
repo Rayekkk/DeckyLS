@@ -53,20 +53,26 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// A profile's settings, key by key: one with a value of a wrong type counts as left out.
+    /// A profile's settings, key by key, as lsfg-vk reads them; a value of a type it refuses counts as left out, and so
+    /// does a flow scale of nan or inf, which JSON cannot hold.
     pub fn of(profile: &Table) -> Self {
         let default = Self::default();
-        let switch = |key, default| profile.get(key).and_then(Value::as_bool).unwrap_or(default);
+        let switch = |key, default| switch(profile, key).unwrap_or(default);
+        // `as i64` of a number past i64 would give the nearest one; i64::MAX as f64 is already one too many
+        let whole = |f: f64| f.fract() == 0.0 && (i64::MIN as f64..i64::MAX as f64).contains(&f);
+        let multiplier = match profile.get("multiplier") {
+            Some(Value::Integer(n)) => *n,
+            Some(Value::Float(f)) if whole(*f) => *f as i64,
+            Some(Value::Boolean(on)) => i64::from(*on),
+            _ => default.multiplier,
+        };
         let flow_scale = match profile.get("flow_scale") {
-            Some(Value::Float(flow)) => *flow,
+            Some(Value::Float(flow)) if flow.is_finite() => *flow,
             Some(Value::Integer(flow)) => *flow as f64,
             _ => default.flow_scale,
         };
         Self {
-            multiplier: profile
-                .get("multiplier")
-                .and_then(Value::as_integer)
-                .unwrap_or(default.multiplier),
+            multiplier,
             flow_scale,
             performance_mode: switch("performance_mode", default.performance_mode),
             override_present_mode: switch("override_present_mode", default.override_present_mode),
@@ -75,6 +81,15 @@ impl Settings {
                 default.preserve_swapchain_image_count,
             ),
         }
+    }
+}
+
+/// A switch as lsfg-vk reads it, which takes a whole number too; `None` for one left out or of another type.
+fn switch(table: &Table, key: &str) -> Option<bool> {
+    match table.get(key)? {
+        Value::Boolean(on) => Some(*on),
+        Value::Integer(n) => Some(*n != 0),
+        _ => None,
     }
 }
 
@@ -140,7 +155,7 @@ fn read(bytes: &[u8]) -> Result<Table, Error> {
     if !current {
         let shown = match version {
             None => "None".to_owned(),
-            Some(v) => value(v).unwrap_or_else(|_| v.type_str().to_owned()),
+            Some(v) => value(v).unwrap_or_else(|_| v.to_string()),
         };
         return Err(config_error(format!(
             "{SHOWN} is not an lsfg-vk 2 configuration (version = {shown}), for example one left by an older \
@@ -335,8 +350,8 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Setti
 /// Whether lsfg-vk may use FP16, which it may unless the file says no.
 pub fn allows_fp16(data: &Table) -> bool {
     data["global"]
-        .get("allow_fp16")
-        .and_then(Value::as_bool)
+        .as_table()
+        .and_then(|global| switch(global, "allow_fp16"))
         .unwrap_or(true)
 }
 
@@ -564,7 +579,7 @@ mod tests {
         let mut data = read(
             b"version = 2\nnew = 'top'\n[global]\nallow_fp16 = 'yes'\nnew = [1]\n[[profile]]\nname = 7\n\
               active_in = ['1', 5]\nmultiplier = 'x'\nflow_scale = true\nperformance_mode = true\n\
-              override_present_mode = 0\npreserve_swapchain_image_count = true\nnew = 1.5\n",
+              override_present_mode = 'no'\npreserve_swapchain_image_count = true\nnew = 1.5\n",
         )
         .unwrap();
         let settings = Settings {
@@ -585,6 +600,79 @@ mod tests {
             "{text}"
         );
         assert!(text.ends_with("new = 1.5\n"), "{text}");
+    }
+
+    /// As `lsfg-vk-cli validate` of 2.0.0 takes or refuses them (toml++'s `value<T>()`); nan and inf are no numbers in
+    /// the panel's JSON.
+    #[test]
+    fn values_count_as_lsfg_vk_reads_them() {
+        let of = |line: String| {
+            let data = read(format!("version = 2\n[[profile]]\n{line}\n").as_bytes()).unwrap();
+            Settings::of(profile(&data, 0))
+        };
+        for (text, multiplier) in [
+            ("3", 3),
+            ("3.0", 3),
+            ("true", 1),
+            ("3.5", 2),
+            ("'3'", 2),
+            ("nan", 2),
+            ("inf", 2),
+            ("9223372036854775808.0", 2), // i64::MAX + 1
+            ("-1e300", 2),
+        ] {
+            let settings = of(format!("multiplier = {text}"));
+            assert_eq!(settings.multiplier, multiplier, "{text}");
+        }
+        for (text, flow) in [
+            ("0.5", 0.5),
+            ("1", 1.0),
+            ("nan", 1.0),
+            ("-inf", 1.0),
+            ("true", 1.0),
+            ("'0.5'", 1.0),
+        ] {
+            assert_eq!(
+                of(format!("flow_scale = {text}")).flow_scale,
+                flow,
+                "{text}"
+            );
+        }
+        for (text, on) in [
+            ("true", Some(true)),
+            ("false", Some(false)),
+            ("1", Some(true)),
+            ("-2", Some(true)),
+            ("0", Some(false)),
+            ("0.0", None),
+            ("''", None),
+        ] {
+            let settings = of(format!(
+                "performance_mode = {text}\noverride_present_mode = {text}\npreserve_swapchain_image_count = {text}"
+            ));
+            let wanted = Settings {
+                performance_mode: on.unwrap_or(false),
+                override_present_mode: on.unwrap_or(true),
+                preserve_swapchain_image_count: on.unwrap_or(false),
+                ..Settings::default()
+            };
+            assert_eq!(settings, wanted, "{text}");
+            let data = format!("version = 2\n[global]\nallow_fp16 = {text}\n");
+            let data = read(data.as_bytes()).unwrap();
+            assert_eq!(allows_fp16(&data), on.unwrap_or(true), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_new_profile_keeps_every_id_and_a_very_small_number_is_written() {
+        let mut data = read(b"version = 2\nsmall = 0.00001\n").unwrap();
+        set_profile(&mut data, "Two", &ids(&["1", "a.exe"]), Settings::default());
+        let text = dumps(&data).unwrap();
+        assert!(text.starts_with("version = 2\nsmall = 1e-5\n"), "{text}");
+        assert!(
+            text.contains("name = \"Two\"\nactive_in = [\"1\", \"a.exe\"]\n"),
+            "{text}"
+        );
     }
 
     #[test]
@@ -632,6 +720,16 @@ mod tests {
                 .message()
                 .contains("(version = \"2\")")
         );
+        for (version, shown) in [
+            ("nan", "nan"),
+            ("1979-05-27", "1979-05-27"),
+            ("{major = 1}", "{ major = 1 }"),
+            ("[1979-05-27]", "[1979-05-27]"),
+        ] {
+            std::fs::write(&path, format!("version = {version}\n")).unwrap();
+            let e = load(&path).unwrap_err().message().to_owned();
+            assert!(e.contains(&format!("(version = {shown})")), "{e}");
+        }
         std::fs::write(&path, "version = 2.0\n").unwrap();
         assert!(load(&path).is_ok());
         std::fs::write(&path, b"version = 2\n\xff").unwrap();

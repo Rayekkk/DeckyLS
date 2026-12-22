@@ -459,7 +459,7 @@ impl Lsfg {
         };
         let name: String = name.trim().chars().take(128).collect();
         let name = if name.is_empty() { &ids[0] } else { &name };
-        let what = format!("profile {ids:?}: {settings:?}");
+        let what = format!("profile {ids:?}: {}", json!(settings));
         let set = |data: &mut toml::Table| config::set_profile(data, name, &ids, settings);
         self.change(set, what, &shown).await
     }
