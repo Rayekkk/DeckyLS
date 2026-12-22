@@ -116,7 +116,7 @@ fn read(cache: &Mutex<Cache>, home: &Path) -> Vec<Game> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::TempDir;
+    use crate::service::tests::TempDir;
     use dk::steam::fake::FakeSteam;
 
     fn game(appid: u64, name: &str, exe: &str) -> Game {

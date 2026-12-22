@@ -243,7 +243,7 @@ mod tests {
     use proptest::prelude::*;
 
     use super::*;
-    use crate::tests::TempDir;
+    use crate::service::tests::TempDir;
 
     #[test]
     fn lossless_scaling_without_its_dll_is_the_wrong_branch() {

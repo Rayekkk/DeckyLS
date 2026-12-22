@@ -384,7 +384,7 @@ mod tests {
     use proptest::sample::{Index, select};
 
     use super::*;
-    use crate::tests::TempDir;
+    use crate::service::tests::TempDir;
 
     /// An xz tar of these entries: (name, type flag, content).
     fn archive(entries: &[(&str, u8, &[u8])]) -> Vec<u8> {
