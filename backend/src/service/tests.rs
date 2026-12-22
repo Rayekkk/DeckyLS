@@ -877,6 +877,7 @@ fn layers_take_the_file(dir: &TempDir, when: &str) {
 
 /// `start` as it is with the real releases, whose hashes the files of these tests do not have.
 fn restart(lsfg: &Lsfg) {
+    lsfg.unfit.set(None); // a new process remembers no failure
     lsfg.start();
     let hashes = ["2.0.0", "2.1.0"].map(|version| (version, dk::fs::sha256(version.as_bytes())));
     let releases: Vec<_> = hashes
@@ -939,6 +940,315 @@ fn an_update_killed_at_any_step_leaves_a_file_every_layer_takes() {
 #[test]
 fn an_update_that_fails_at_any_step_leaves_a_file_every_layer_takes() {
     an_update_that_ends_at_any_step(|step| fault::fail_at_step(step, fault::ENOSPC));
+}
+
+/// What is on disk under `home/.local`, as [`planned`] writes it.
+fn program_versions(dir: &TempDir) -> Vec<String> {
+    let read = |name| std::fs::read_to_string(dir.join("home/.local").join(name)).unwrap();
+    PROGRAMS.map(read).into()
+}
+
+/// A process started this many seconds ago by `parent` (0: by nobody known), with these libraries in memory.
+fn put_process(dir: &TempDir, pid: u32, parent: u32, argv: &str, ago: i64, maps: &str) {
+    let process = dir.join(&format!("proc/{pid}"));
+    std::fs::create_dir_all(&process).unwrap();
+    std::fs::write(process.join("cmdline"), argv).unwrap();
+    std::fs::write(process.join("maps"), maps).unwrap();
+    let ticks = (1000 - ago) * 100;
+    let stat = format!("{pid} (x) S {parent} {}{ticks} 20", "1 ".repeat(17));
+    std::fs::write(process.join("stat"), stat).unwrap();
+    let boot = format!("btime {}\n", now() as i64 - 1000);
+    std::fs::write(dir.join("proc/stat"), boot).unwrap();
+}
+
+const REAPER: &str = "/s/reaper\0SteamLaunch\0AppId=620\0--\0/g/game\0";
+const LAYER: &str = "7f00 r-xp /home/deck/.local/lib/liblsfg-vk-layer.so (deleted)\n";
+
+/// The layer in a running game's memory reads conf.toml again when it changes, whatever is on disk by then.
+#[test]
+fn lsfg_vk_is_not_installed_under_a_game_that_has_it_loaded() {
+    let refused = |dir: &TempDir, lsfg: &Lsfg| {
+        let before = files_in(&dir.0);
+        match lsfg.place(&planned(dir, "2.1.0")) {
+            Ok(()) => false,
+            Err(e) => {
+                assert_eq!(
+                    (e.name(), e.message()),
+                    (install::INSTALL_ERROR, "Close the game first.")
+                );
+                assert!(files_in(&dir.0) == before);
+                true
+            }
+        }
+    };
+    let (dir, lsfg, plugin) = installed("2.0.0", BEFORE);
+    put_process(&dir, 7, 1, REAPER, 900, "");
+    put_process(&dir, 8, 7, "wine\0", 900, "");
+    put_process(&dir, 5, 8, "game.exe\0", 900, LAYER); // whatever game the panel shows
+    assert!(refused(&dir, &lsfg));
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    assert!(refused(&dir, &lsfg));
+    // over: gamescope, which loads every layer, does not count
+    std::fs::remove_dir_all(dir.join("proc/5")).unwrap();
+    put_process(&dir, 6, 1, "gamescope\0", 900, LAYER);
+    assert!(!refused(&dir, &lsfg));
+
+    // a game on its way may still load the old one
+    let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+    put_process(&dir, 7, 1, REAPER, 10, "");
+    assert!(refused(&dir, &lsfg));
+    put_process(&dir, 7, 1, REAPER, 90, "");
+    assert!(!refused(&dir, &lsfg));
+
+    // what cannot be looked into may have it too
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+        put_process(&dir, 7, 1, REAPER, 900, "");
+        let maps = dir.join("proc/7/maps");
+        std::fs::set_permissions(&maps, PermissionsExt::from_mode(0o000)).unwrap();
+        assert!(lsfg.place(&planned(&dir, "2.1.0")).is_err());
+        assert_eq!(program_versions(&dir), ["2.0.0"; 3]);
+    }
+
+    // a first install, with a game started before it
+    let (dir, lsfg, _plugin) = parts();
+    put_process(
+        &dir,
+        7,
+        1,
+        REAPER,
+        10,
+        "7f00 r-xp /usr/lib/libvulkan.so.1\n",
+    );
+    assert!(!refused(&dir, &lsfg));
+}
+
+/// The parents in /proc are read one by one while processes come and go, so they can lead in a circle.
+#[test]
+fn processes_that_are_each_others_parents_are_no_game() {
+    let dir = TempDir::new();
+    put_process(&dir, 7, 8, "a\0", 900, LAYER);
+    put_process(&dir, 8, 7, "b\0", 900, LAYER);
+    assert_eq!(status::in_games(&dir.join("proc"), 0.0), InGames::No);
+}
+
+/// Removing 2.1 takes its keys out of conf.toml once, for whatever comes next, but not under a game that runs with it.
+#[test]
+fn removing_lsfg_vk_leaves_the_file_of_a_running_game() {
+    let start = || {
+        let (dir, _, plugin) = installed("2.1.0", "version = 2\n");
+        put_dll(&dir, true);
+        set_image(&plugin, "lsfg-3.1", "hdr10");
+        put_process(&dir, 7, 1, REAPER, 900, "");
+        (dir, plugin)
+    };
+    let (dir, plugin) = start();
+    let conf = text_of(&dir);
+    put_process(&dir, 8, 7, "game.exe\0", 900, LAYER);
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    shown(&plugin);
+    assert_eq!(text_of(&dir), conf);
+
+    let (dir, plugin) = start();
+    let state = plugin
+        .call("remove_lsfg", vec![json!(10), json!("G")])
+        .unwrap()["state"]
+        .clone();
+    assert!(takes("2.0.0", &text_of(&dir)));
+    assert_eq!(state["game"]["settings"]["hdr"], "hdr10");
+}
+
+/// An lsfg-vk DeckyLS cannot see (a layer without its program, a Flatpak extension) may be using the file.
+#[test]
+fn with_nothing_installed_the_file_is_the_users() {
+    let (dir, lsfg, plugin) = parts();
+    std::fs::create_dir_all(conf_of(&dir).parent().unwrap()).unwrap();
+    let conf = "version = 2 # mine\n[[profile]]\nname = 'G'\nactive_in = '10'\nmodel = 'lsfg-3.1'\n\
+                color_space = 'hdr10'\ntransfer_function = 'pq'\n[[profile]]\nactive_in = '20'\npacing = 'none'\n";
+    std::fs::write(conf_of(&dir), conf).unwrap();
+    lsfg.start();
+    shown(&plugin);
+    assert_eq!(text_of(&dir), conf);
+    // the install itself makes it one for 2.1
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    assert!(takes("2.1.0", &text_of(&dir)));
+    assert_eq!(shown(&plugin)["game"]["settings"]["hdr"], "hdr10");
+}
+
+/// A file that cannot be written stops the update while the old programs are still there, also one that would only get
+/// its models.
+#[test]
+fn a_config_that_cannot_be_saved_stops_the_update_before_the_first_program() {
+    let nan = "version = 2\n[[profile]]\nname = 'G'\nactive_in = '10'\nflow_scale = nan\n";
+    let (dir, lsfg, plugin) = installed("2.0.0", nan);
+    let failed = lsfg.place(&planned(&dir, "2.1.0")).unwrap_err();
+    assert_eq!(failed.name(), config::CONFIG_ERROR); // which install_lsfg shows
+    assert_eq!(program_versions(&dir), ["2.0.0"; 3]);
+    let state = shown(&plugin);
+    assert_eq!(
+        (&state["managed_version"], &state["error"]),
+        (&json!("2.0.0"), &json!(""))
+    );
+    assert_eq!(text_of(&dir), nan);
+}
+
+#[cfg(unix)]
+#[test]
+fn a_config_folder_without_write_permission_stops_the_update_too() {
+    use std::os::unix::fs::PermissionsExt;
+    let conf = "version = 2\n[[profile]]\nname = 'G'\nactive_in = '10'\n";
+    let (dir, lsfg, _plugin) = installed("2.0.0", conf);
+    let folder = conf_of(&dir).parent().unwrap().to_owned();
+    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o555);
+    let result = lsfg.place(&planned(&dir, "2.1.0"));
+    mode(0o755);
+    assert!(result.unwrap_err().is_os());
+    assert_eq!(program_versions(&dir), ["2.0.0"; 3]);
+}
+
+/// When only the last save fails, the panel says so and its polls finish the job.
+#[test]
+fn a_last_step_that_failed_is_done_by_a_later_poll() {
+    let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+    fault::record();
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    let steps = fault::steps().len();
+    fault::clear();
+    let mut finished_later = 0;
+    for step in 0..steps {
+        let (dir, lsfg, plugin) = installed("2.0.0", BEFORE);
+        fault::fail_at_step(step, fault::ENOSPC);
+        let result = lsfg.place(&planned(&dir, "2.1.0"));
+        fault::clear();
+        if result.is_err() || text_of(&dir) == after() {
+            continue;
+        }
+        finished_later += 1;
+        assert_eq!(program_versions(&dir), ["2.1.0"; 3]);
+        assert_ne!(shown(&plugin)["error"], "", "step {step}");
+        lsfg.unfit.set(Instant::now().checked_sub(HEALTH_RETRY));
+        assert_eq!(shown(&plugin)["error"], "", "step {step}");
+        assert_eq!(text_of(&dir), after(), "step {step}");
+    }
+    assert!(finished_later > 0);
+}
+
+/// A game set up while an update is cut short has its settings when the update is done.
+#[test]
+fn a_game_set_up_between_two_releases_keeps_its_settings() {
+    let (dir, lsfg, plugin) = installed("2.0.0", BEFORE);
+    put_dll(&dir, true);
+    lsfg.manifest(|m| m.save("", m.files.clone())).unwrap();
+    set_image(&plugin, "lsfg-3.1", "hdr10");
+    assert!(takes("2.0.0", &text_of(&dir)));
+    lsfg.manifest(|m| m.save("2.1.0", m.files.clone())).unwrap(); // as recover does after a kill at the end
+    let settings = shown(&plugin)["game"]["settings"].clone();
+    assert_eq!(
+        (&settings["model"], &settings["hdr"]),
+        (&json!("lsfg-3.1"), &json!("hdr10"))
+    );
+}
+
+/// lsfg-vk's own guide says to unpack a release over the old one.
+#[test]
+fn another_release_unpacked_over_deckylss_is_told_at_the_start() {
+    let conf = "version = 2\n\n[global]\n\n[[profile]]\nname = \"G\"\nactive_in = \"10\"\ncolor_space = \"hdr10\"\n\
+                transfer_function = \"pq\"\n";
+    let (dir, lsfg, plugin) = installed("2.1.0", conf);
+    lsfg.manifest(|m| m.save("2.0.0", m.files.clone())).unwrap();
+    restart(&lsfg);
+    let state = shown(&plugin);
+    assert_eq!(
+        (&state["managed_version"], &state["new_keys"]),
+        (&json!("2.1.0"), &json!(true))
+    );
+    assert_eq!(text_of(&dir), conf); // no model: it was the user's choice to run it with 2.1
+
+    let (dir, lsfg, _plugin) = installed("2.1.0", conf);
+    install::install(&planned(&dir, "2.0.0")).unwrap();
+    restart(&lsfg);
+    assert_eq!(lsfg.manifest(|m| m.version.clone()), "2.0.0");
+    layers_take_the_file(&dir, "2.0.0 over 2.1.0");
+}
+
+/// A profile that names no model runs with LSFG 4.0 on 2.1, and still does after 2.1 was removed and installed again.
+#[test]
+fn the_same_version_installed_again_changes_no_model() {
+    for in_game in [false, true] {
+        let conf = "version = 2\n[[profile]]\nname = 'G'\nactive_in = '10'\n";
+        let (dir, lsfg, plugin) = installed("2.1.0", conf);
+        put_dll(&dir, true);
+        let model = || shown(&plugin)["game"]["settings"]["model"].clone();
+        assert_eq!(model(), "lsfg-4.0");
+        lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+        assert_eq!(model(), "lsfg-4.0");
+        put_process(&dir, 7, 1, REAPER, 900, if in_game { LAYER } else { "" });
+        assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+        std::fs::remove_dir_all(dir.join("proc/7")).unwrap();
+        lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+        assert_eq!(model(), "lsfg-4.0", "in a game: {in_game}");
+    }
+}
+
+/// lsfg-vk takes the first of two profiles for one game, so the order is a choice of its own.
+#[test]
+fn two_profiles_for_one_game_keep_their_own_settings() {
+    let conf = "version = 2\n[[profile]]\nname = 'SDR'\nactive_in = '10'\nmodel = 'lsfg-3.1'\n[[profile]]\n\
+                name = 'HDR'\nactive_in = '10'\nmodel = 'lsfg-3.1'\ncolor_space = 'hdr10'\ntransfer_function = 'pq'\n";
+    let (dir, lsfg, plugin) = installed("2.1.0", conf);
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    assert!(takes("2.0.0", &text_of(&dir)));
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    let read = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+    assert_eq!(read(&text_of(&dir))["profile"], read(conf)["profile"]);
+}
+
+/// With nothing installed the settings wait in parked.json, but not those of a game removed from the panel.
+#[test]
+fn a_game_removed_while_nothing_is_installed_starts_afresh() {
+    let (dir, _lsfg, plugin) = installed("2.1.0", "version = 2\n");
+    put_dll(&dir, true);
+    set_image(&plugin, "lsfg-3.1", "hdr10");
+    let ids = shown(&plugin)["game"]["ids"].clone();
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    let settings = || vec![ids.clone(), json!("G"), settings_json(json!(2), json!(1))];
+    let hdr = || shown(&plugin)["game"]["settings"]["hdr"].clone();
+    assert_eq!(plugin.call("set_profile", settings()).unwrap()["ok"], true);
+    assert_eq!(hdr(), "hdr10");
+    assert_eq!(
+        plugin.call("remove_profile", vec![ids.clone()]).unwrap()["ok"],
+        true
+    );
+    assert_eq!(plugin.call("set_profile", settings()).unwrap()["ok"], true);
+    assert_eq!(hdr(), "off");
+}
+
+/// A user who deletes conf.toml starts afresh.
+#[test]
+fn parked_settings_go_with_the_file() {
+    let conf = "version = 2\n[[profile]]\nname = 'G'\nactive_in = '10'\ncolor_space = 'hdr10'\n\
+                transfer_function = 'pq'\n";
+    let (dir, lsfg, plugin) = installed("2.1.0", conf);
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    assert!(!lsfg.parked.borrow().is_empty());
+    std::fs::rename(conf_of(&dir), dir.join("aside")).unwrap();
+    // not while an update is under way
+    lsfg.manifest(|m| m.save("", vec!["x".into()])).unwrap();
+    shown(&plugin);
+    assert!(!lsfg.parked.borrow().is_empty());
+    lsfg.manifest(install::Manifest::clear).unwrap();
+    // nor for a file that is there and cannot be read
+    std::fs::create_dir(conf_of(&dir)).unwrap();
+    shown(&plugin);
+    assert!(!lsfg.parked.borrow().is_empty());
+    std::fs::remove_dir(conf_of(&dir)).unwrap();
+    shown(&plugin);
+    assert!(lsfg.parked.borrow().is_empty());
+    lsfg.start();
+    assert!(lsfg.parked.borrow().is_empty());
 }
 
 /// A file written by DeckyLS 1.1.0, with keys of the user's own.

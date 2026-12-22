@@ -8,6 +8,7 @@
 //! from builds.lsfg-vk.dev, checks it against the hash pinned here and unpacks it the way the author's install guide
 //! does (`tar -xf ... -C ~/.local`). The files it wrote are recorded so that removal deletes exactly those.
 
+use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -78,7 +79,7 @@ const HEALTHY: &str = "did not find any issues";
 /// The error for a download or archive that is not installed; its text is for the panel.
 pub const INSTALL_ERROR: &str = "Install";
 
-fn install_error(message: impl Into<String>) -> Error {
+pub fn install_error(message: impl Into<String>) -> Error {
     Error::new(INSTALL_ERROR, message)
 }
 
@@ -254,14 +255,18 @@ pub fn find_release(
     releases: &[(&'static str, &str, &str)],
 ) -> Option<(&'static str, Vec<String>)> {
     let path = |name: &str| name.split('/').fold(prefix.to_owned(), |p, n| p.join(n));
-    let is_there = |(_, name, sha256): &&(&'static str, &str, &str)| {
-        std::fs::read(path(name)).is_ok_and(|data| dk::fs::sha256(&data) == *sha256)
-    };
-    releases.iter().find(is_there)?;
-    let whole = |version: &&str| {
-        let mut programs = releases.iter().filter(|r| r.0 == *version);
-        programs.all(|r| is_there(&r))
-    };
+    let mut hashes = BTreeMap::new(); // 7 MB in all, read once
+    for (_, name, _) in releases {
+        hashes.entry(*name).or_insert_with(|| {
+            let data = std::fs::read(path(name)).ok()?;
+            Some(dk::fs::sha256(&data))
+        });
+    }
+    let is_there = |r: &(&str, &str, &str)| hashes[r.1].as_deref() == Some(r.2);
+    if !releases.iter().any(is_there) {
+        return None;
+    }
+    let whole = |version: &&str| releases.iter().all(|r| r.0 != *version || is_there(r));
     let version = releases.iter().map(|r| r.0).find(whole).unwrap_or_default();
     let files = FILES.iter().map(|name| path(name)).filter(|p| p.exists());
     let files = files.map(|p| p.to_string_lossy().into_owned()).collect();
@@ -408,19 +413,17 @@ pub async fn healthcheck(cli: &str) -> Option<Verdict> {
     };
     let text = output.stdout_text() + &output.stderr_text();
     let text = text.trim();
-    let mut version = "";
-    for line in text.lines() {
-        // without Lossless Scaling's DLL, 2.1.0 has its error message there
-        if let Some(rest) = line.strip_prefix("Installed lsfg-vk-layer version:")
-            && has_new_keys(rest.trim()).is_some()
-        {
-            version = rest.trim();
-        }
-    }
+    let said = |program: &str| {
+        let line = format!("Installed {program} version:");
+        let rest = text.lines().filter_map(|l| l.strip_prefix(&line));
+        rest.map(str::trim).rfind(|v| has_new_keys(v).is_some())
+    };
+    // without Lossless Scaling's DLL, 2.1.0 has its error message in the layer's line
+    let version = said("lsfg-vk-layer").or_else(|| said("lsfg-vk-cli"));
     Some(Verdict {
         ok: output.returncode == 0 && text.contains(HEALTHY),
         text: text.to_owned(),
-        version: version.to_owned(),
+        version: version.unwrap_or_default().to_owned(),
     })
 }
 
@@ -539,6 +542,11 @@ mod tests {
         let version = format!("echo 'Installed lsfg-vk-layer version: {error}'");
         let no_dll = check(&format!("#!/bin/sh\n{version}\necho 'We {HEALTHY}.'\n"));
         assert_eq!((no_dll.ok, no_dll.version.as_str()), (true, ""));
+        let cli = "echo 'Installed lsfg-vk-cli version:   2.1.0'";
+        let no_dll = check(&format!(
+            "#!/bin/sh\n{cli}\n{version}\necho 'We {HEALTHY}.'\n"
+        ));
+        assert_eq!((no_dll.ok, no_dll.version.as_str()), (true, "2.1.0"));
         let failed = check(&format!("#!/bin/sh\necho '{HEALTHY}'\nexit 1\n"));
         assert!(!failed.ok);
         let problem = check("#!/bin/sh\necho 'Layer missing' >&2\n");

@@ -60,7 +60,7 @@ follows fast motion better. **Performance mode** uses a lighter model that suits
 ### Model and HDR
 
 These two need lsfg-vk 2.1. With an older one, press **Update lsfg-vk to …** in the **lsfg-vk** section, with no game
-running.
+running. If something else installed your lsfg-vk, DeckyLS has no such button: update it with the tool that installed it.
 
 **Model** is **LSFG 3.1** until you change it, also after the update, so your games look the same as before.
 **LSFG 4.0** is the newer model. It has no performance mode: that switch is off limits while 4.0 is chosen and comes
@@ -116,9 +116,9 @@ the official store stay installed, but get no update offers while it is selected
 | "Also installed: …" | Another plugin manages lsfg-vk too (Decky LSFG-VK, MAKO). Keep only one; uninstall the other |
 | "lsfg-vk is already installed by something else" | DeckyLS uses that installation. Remove it with the tool that installed it if you want DeckyLS to manage lsfg-vk |
 | "…conf.toml cannot be read…" or "…is not an lsfg-vk 2 configuration…" | Press **Reset config file** under the message. DeckyLS starts a new file and keeps the old one next to it as `conf.toml.bak-deckyls`. Coming from Decky LSFG-VK, also remove `~/lsfg %command%` from your games' launch options |
-| "LSFG 4.0 is not in your Lossless Scaling files…" | Let Steam update Lossless Scaling on the **lsfg-vk** branch; see [Model and HDR](#model-and-hdr). The game runs on LSFG 3.1 until then |
+| "LSFG 4.0 is not in your Lossless Scaling files…" | Let Steam update Lossless Scaling on the **lsfg-vk** branch; see [Model and HDR](#model-and-hdr). The game runs on LSFG 3.1 until then. If your `conf.toml` has a `dll` line of your own, that file is the one that counts: replace it or remove the line |
 | Wrong colors, too dark or washed out, with frame generation in an HDR game | Try the other **HDR** format. In a game without HDR choose **Off** |
-| **Update lsfg-vk to …** cannot be pressed | Close the game first: it still runs the old lsfg-vk, which cannot read the new settings |
+| "Close the game first." | A running game still has the old lsfg-vk loaded, which cannot read the new settings. Close every game, then install or update lsfg-vk |
 | The **lsfg-vk** section shows a health-check report instead of **Healthy** | Follow what it says; it comes from lsfg-vk's own `lsfg-vk-cli healthcheck` |
 | Ghosting or wobbly edges | Raise **Flow scale**, turn off **Performance mode**, or raise the base frame rate |
 | The game crashes or freezes with frame generation | Open **Compatibility options**, turn on **Keep the game's buffer count** and restart the game |
@@ -136,9 +136,9 @@ confirm it to update. lsfg-vk and your
 game settings stay as they are. When a release comes with a newer lsfg-vk, the **lsfg-vk** section offers
 **Update lsfg-vk to …**.
 
-**Going back to an older DeckyLS, such as 1.1.0:** press **Remove lsfg-vk** first, then install the older DeckyLS and let it install its
+**Going back to an older DeckyLS, such as 1.1.0:** close your games and press **Remove lsfg-vk** first, then install the older DeckyLS and let it install its
 own lsfg-vk. lsfg-vk 2.0.0 refuses the whole config file when it finds the model or HDR settings in it; **Remove
-lsfg-vk** takes them out and keeps them for the next time.
+lsfg-vk** takes them out and keeps them for the next time, but not while a game runs with lsfg-vk.
 
 ### Uninstalling
 
@@ -158,8 +158,8 @@ Version 2.0.0 was checked on the Legion Go 2 with SteamOS 3.9.8 and Decky Loader
 lsfg-vk also joined two test shortcuts by their App ID, a Windows program in Proton and a native Vulkan
 demo.
 
-The config files DeckyLS writes for every combination of the panel's settings were checked with the
-`lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
+The config files DeckyLS writes for 192 combinations of the panel's settings, with every model, HDR format and switch,
+were checked with the `lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
 
 Not tested yet: LSFG 4.0 and HDR chosen in the panel, the update from lsfg-vk 2.0.0 on a console, whole play
 sessions of non-Steam and native Linux games, Lossless Scaling on an SD card, and Linux systems other than SteamOS.
@@ -227,7 +227,7 @@ accepts it only if its SHA-256 matches the hash pinned in this release, refuses 
 would land outside `~/.local/bin`, `~/.local/lib` and `~/.local/share`, and unpacks it there as
 lsfg-vk's own install guide does. The files written are recorded and removed only by **Remove
 lsfg-vk**. When that record is lost, DeckyLS makes it again if the programs in `~/.local` are exactly the
-ones of a release it has installed; any other lsfg-vk is left alone. `npm run package` refuses to build a ZIP that contains any lsfg-vk or Lossless Scaling
+ones of a release it has installed, and corrects the version in it when you unpacked another of these releases yourself; any other lsfg-vk is left alone. `npm run package` refuses to build a ZIP that contains any lsfg-vk or Lossless Scaling
 file.
 
 ## Development

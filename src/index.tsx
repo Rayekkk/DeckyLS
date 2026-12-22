@@ -225,6 +225,10 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
   const installed = state.lsfg !== null;
   const ls = state.lossless_scaling;
   const game = state.game;
+  // Somebody may have unpacked another release over DeckyLS's: one that is newer than ours is not taken back.
+  const ages = [state.managed_version, state.lsfg?.version || state.managed_version]
+    .map(v => v.localeCompare(state.pinned, undefined, { numeric: true }));
+  const outdated = state.managed && Math.min(...ages) < 0 && Math.max(...ages) <= 0;
   const others = state.games.filter(e => isListed(e.appid) && (!game || !e.ids.some(i => game.ids.includes(i))))
     .sort((a, b) => byName.compare(a.name, b.name));
 
@@ -407,8 +411,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
         {infoRow(installed ? `Version ${state.lsfg!.version || state.managed_version || "—"}` : "Not installed", installed
           ? `${state.managed ? "" : "Installed by something else. "}${state.lsfg!.ok ? "Healthy." : state.lsfg!.text}`
           : undefined)}
-        {/* also when somebody unpacked another version over DeckyLS's */}
-        {state.managed && [state.managed_version, state.lsfg?.version || state.pinned].some(v => v !== state.pinned) && (
+        {outdated && (
           <PanelSectionRow>
             {/* a running game still has the old lsfg-vk, which refuses the new config file in the middle of a frame */}
             <ActionButton disabled={!!state.busy || !!state.game?.running} onClick={() => run(installLsfg)}

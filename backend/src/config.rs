@@ -31,7 +31,9 @@ pub const CONFIG_ERROR: &str = "Config";
 
 /// The keys lsfg-vk 2.1 added to a profile. An older one refuses the whole file for any of them.
 const NEW_KEYS: [&str; 3] = ["model", "color_space", "transfer_function"];
-const LSFG_3: &str = "lsfg-3.1";
+pub const LSFG_3: &str = "lsfg-3.1";
+/// Never `lsfg-4.0`, see [`Model::Lsfg4`]. A profile without `model` means the same to lsfg-vk.
+pub const LSFG_4: &str = "default";
 
 /// Which versions of lsfg-vk have to take conf.toml: older than 2.1, 2.1 and newer, or both.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -51,8 +53,8 @@ impl Takes {
     };
 }
 
-/// What a profile asks for that the installed lsfg-vk or Lossless Scaling does not take, by profile: kept out of
-/// conf.toml, and put back when it can be.
+/// What a profile asks for that the installed lsfg-vk or Lossless Scaling does not take, by its [`parked_keys`]: kept
+/// out of conf.toml, and put back when it can be.
 pub type Parked = BTreeMap<String, Table>;
 
 /// The frame generation model.
@@ -407,44 +409,65 @@ fn active_in(ids: &[String]) -> Value {
     }
 }
 
-/// The profile's name in [`Parked`]: its ids, as conf.toml has no other name for a game.
-fn parked_key(profile: &Table) -> String {
-    match profile_ids(profile) {
-        ids if ids.is_empty() => profile_name(profile).to_owned(),
-        ids => ids.join("\n"),
+/// The profiles with their names in [`Parked`]: the ids, as conf.toml has no other name for a game, and a number for
+/// each further profile with the same ones.
+fn parked_keys(data: &mut Table) -> impl Iterator<Item = (String, &mut Table)> {
+    let mut seen = BTreeMap::new();
+    let profiles = profiles_mut(data).iter_mut();
+    profiles
+        .filter_map(Value::as_table_mut)
+        .map(move |profile| {
+            let key = match profile_ids(profile) {
+                ids if ids.is_empty() => profile_name(profile).to_owned(),
+                ids => ids.join("\n"),
+            };
+            let before = seen.entry(key.clone()).or_insert(0);
+            *before += 1;
+            match *before {
+                1 => (key, profile),
+                n => (format!("{key}\n\n{n}"), profile),
+            }
+        })
+}
+
+/// Give the profiles that name no model this one.
+pub fn name_model(data: &mut Table, model: &str) {
+    for profile in profiles_mut(data)
+        .iter_mut()
+        .filter_map(Value::as_table_mut)
+    {
+        if !profile.contains_key("model") && !is_placeholder(profile) {
+            profile.insert("model".into(), model.into());
+        }
     }
 }
 
 /// Put back what [`park`] took out.
 pub fn unpark(data: &mut Table, parked: &Parked) {
-    for profile in profiles_mut(data)
-        .iter_mut()
-        .filter_map(Value::as_table_mut)
-    {
-        if let Some(keys) = parked.get(&parked_key(profile)) {
-            profile.extend(keys.clone());
-        }
+    for (key, profile) in parked_keys(data) {
+        profile.extend(parked.get(&key).cloned().unwrap_or_default());
     }
 }
 
+/// Forget what was taken out of profiles that are gone.
+pub fn drop_gone(data: &mut Table, parked: &mut Parked) {
+    let names: Vec<String> = parked_keys(data).map(|(name, _)| name).collect();
+    parked.retain(|name, _| names.contains(name));
+}
+
 /// Make data a file that these versions of lsfg-vk take and that freezes no game; returns what that took out.
-/// `lsfg4`: the DLL has LSFG 4.0. `fill`: the profiles were made for a version before 2.1, which only had LSFG 3.1.
-pub fn park(data: &mut Table, takes: Takes, lsfg4: bool, fill: bool) -> Parked {
+/// `lsfg4`: the DLL has LSFG 4.0.
+pub fn park(data: &mut Table, takes: Takes, lsfg4: bool) -> Parked {
     let mut parked = Parked::new();
-    for profile in profiles_mut(data)
-        .iter_mut()
-        .filter_map(Value::as_table_mut)
-    {
+    for (name, profile) in parked_keys(data) {
         let mut out = Table::new();
         if takes.old {
             for key in NEW_KEYS {
                 out.extend(profile.remove(key).map(|value| (key.to_owned(), value)));
             }
-        } else if !lsfg4 && matches!(model(profile).as_deref(), Some("lsfg-4.0" | "default")) {
+        } else if !lsfg4 && matches!(model(profile).as_deref(), Some("lsfg-4.0" | LSFG_4)) {
             let wanted = profile.insert("model".into(), LSFG_3.into());
             out.extend(wanted.map(|value| ("model".to_owned(), value)));
-        } else if fill && !profile.contains_key("model") && !is_placeholder(profile) {
-            profile.insert("model".into(), LSFG_3.into());
         }
         // 2.0's "none" is gone in 2.1, which refuses the file for it
         for key in ["pacing", "pacing_mode"] {
@@ -454,7 +477,7 @@ pub fn park(data: &mut Table, takes: Takes, lsfg4: bool, fill: bool) -> Parked {
             }
         }
         if !out.is_empty() {
-            parked.insert(parked_key(profile), out);
+            parked.insert(name, out);
         }
     }
     parked
@@ -513,7 +536,7 @@ pub fn set_image(data: &mut Table, ids: &[String], settings: Settings) {
     let profile = index.and_then(|index| profiles_mut(data)[index].as_table_mut());
     let Some(profile) = profile else { return };
     let model = match settings.model {
-        Model::Lsfg4 => "default",
+        Model::Lsfg4 => LSFG_4,
         Model::Lsfg3 => LSFG_3,
     };
     profile.insert("model".into(), model.into());

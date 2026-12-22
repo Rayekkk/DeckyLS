@@ -91,9 +91,10 @@ fn find(file: &mut (impl Read + Seek)) -> Option<()> {
     Some(())
 }
 
-/// The last answer, kept until the file changes: the panel asks every 5 s.
+/// The last DLL found to have LSFG 4.0, not read again until it changes: the panel asks every 5 s. Any other answer may
+/// come from a read that failed, and is quick to work out again.
 #[derive(Default)]
-pub struct Shaders(RefCell<Option<(PathBuf, SystemTime, u64, bool)>>);
+pub struct Shaders(RefCell<Option<(PathBuf, SystemTime, u64)>>);
 
 impl Shaders {
     pub fn lsfg4(&self, dll: &Path) -> bool {
@@ -106,13 +107,14 @@ impl Shaders {
             return false;
         }
         let when = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
-        if let Some((path, time, size, has)) = &*self.0.borrow()
-            && (path.as_path(), *time, *size) == (dll, when, meta.len())
-        {
-            return *has;
+        let this = Some((dll.to_owned(), when, meta.len()));
+        if *self.0.borrow() == this {
+            return true;
         }
         let has = std::fs::File::open(dll).is_ok_and(|mut file| find(&mut file).is_some());
-        *self.0.borrow_mut() = Some((dll.to_owned(), when, meta.len(), has));
+        if has {
+            *self.0.borrow_mut() = this;
+        }
         has
     }
 }
@@ -231,7 +233,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_answer_is_kept_until_the_file_changes() {
+    fn a_good_dll_is_not_read_again_until_it_changes() {
         let dir = TempDir::new();
         let path = dir.join("lsfg-vk.dll");
         let shaders = Shaders::default();
@@ -244,6 +246,22 @@ pub(crate) mod tests {
         let own = dir.join("lossless.DLL");
         std::fs::write(&own, dll(LSFG4)).unwrap();
         assert!(!shaders.lsfg4(&own));
+    }
+
+    /// Neither the time nor the size of the file changes when it can be read again.
+    #[test]
+    fn a_dll_that_could_not_be_read_is_looked_at_again() {
+        let dir = TempDir::new();
+        let path = dir.join("lsfg-vk.dll");
+        let good = dll(LSFG4);
+        std::fs::write(&path, vec![0; good.len()]).unwrap(); // stands in for the failed read
+        let when = std::fs::metadata(&path).unwrap().modified().unwrap();
+        let shaders = Shaders::default();
+        assert!(!shaders.lsfg4(&path));
+        std::fs::write(&path, good).unwrap();
+        let file = std::fs::File::options().write(true).open(&path).unwrap();
+        file.set_modified(when).unwrap();
+        assert!(shaders.lsfg4(&path));
     }
 
     proptest! {

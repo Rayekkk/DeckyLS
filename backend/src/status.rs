@@ -6,6 +6,7 @@
 //! and other plugins that also manage lsfg-vk.
 
 use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
@@ -66,11 +67,11 @@ pub struct Running {
     pub started: f64,
 }
 
-/// Steam's reaper for the game whose `AppId=` argument is `key`, or `None`.
-pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
-    let key = format!("AppId={key}");
+/// The processes, by their folders, oldest number first.
+fn processes(proc: &Path) -> Vec<PathBuf> {
     let mut pids: Vec<PathBuf> = std::fs::read_dir(proc)
-        .ok()?
+        .into_iter()
+        .flatten()
         .flatten()
         .filter(|e| {
             e.file_name()
@@ -85,7 +86,13 @@ pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
             .and_then(|n| n.to_str())
             .and_then(|n| n.parse::<u64>().ok())
     });
-    for pid in pids {
+    pids
+}
+
+/// Steam's reaper for the game whose `AppId=` argument is `key`, or `None`.
+pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
+    let key = format!("AppId={key}");
+    for pid in processes(proc) {
         let Ok(cmdline) = std::fs::read(pid.join("cmdline")) else {
             continue; // the process ended while being read
         };
@@ -99,6 +106,47 @@ pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
         });
     }
     None
+}
+
+/// Whether running Steam games have lsfg-vk loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum InGames {
+    No,
+    /// A game started after `since` may be on its way to load it, or a game's process cannot be looked into.
+    Maybe,
+    Yes,
+}
+
+/// Looks at what Steam's reapers started only: gamescope loads every Vulkan layer too. A layer whose file was removed or
+/// replaced since is still listed in `maps`.
+pub fn in_games(proc: &Path, since: f64) -> InGames {
+    let pids = processes(proc);
+    let parent = |pid: &PathBuf| Some(proc.join(stat_field(pid, 1)?));
+    let parents: HashMap<&PathBuf, PathBuf> =
+        pids.iter().filter_map(|p| Some((p, parent(p)?))).collect();
+    let is_game = |pid: &&PathBuf| {
+        let cmdline = std::fs::read(pid.join("cmdline")).unwrap_or_default();
+        let mut argv = cmdline.split(|b| *b == 0);
+        argv.next().is_some_and(|a| a.ends_with(b"/reaper"))
+            && argv.any(|a| a.starts_with(b"AppId="))
+    };
+    let games: HashSet<&PathBuf> = pids.iter().filter(is_game).collect();
+    let mut found = InGames::No;
+    for pid in &pids {
+        // the numbers can be reused while they are read, so the way up may loop
+        let mut line = std::iter::successors(Some(pid), |p| parents.get(p)).take(pids.len());
+        let Some(game) = line.find(|p| games.contains(p)) else {
+            continue;
+        };
+        let loaded = match std::fs::read(pid.join("maps")) {
+            Ok(maps) if String::from_utf8_lossy(&maps).contains("liblsfg-vk-layer") => InGames::Yes,
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => InGames::Maybe,
+            _ if started(game, proc) > since => InGames::Maybe,
+            _ => InGames::No,
+        };
+        found = found.max(loaded);
+    }
+    found
 }
 
 /// The game's file name: the last Windows .exe (Proton), else the program after the last "--" (native).
@@ -123,16 +171,20 @@ fn launched_exe(argv: &[&[u8]]) -> String {
     exe.rsplit('/').next().unwrap_or("").to_owned()
 }
 
+/// A field of `/proc/<pid>/stat`, counted from the one after the program's name.
+fn stat_field(pid: &Path, n: usize) -> Option<String> {
+    let stat = std::fs::read(pid.join("stat")).ok()?;
+    let at = stat.iter().rposition(|b| *b == b')')?;
+    let field = stat[at + 1..]
+        .split(|b| b.is_ascii_whitespace())
+        .filter(|f| !f.is_empty())
+        .nth(n)?;
+    Some(std::str::from_utf8(field).ok()?.to_owned())
+}
+
 /// Process start time in epoch seconds (from `/proc/<pid>/stat` and the boot time), 0 when unknown.
 fn started(pid: &Path, proc: &Path) -> f64 {
-    let ticks = std::fs::read(pid.join("stat")).ok().and_then(|stat| {
-        let at = stat.iter().rposition(|b| *b == b')')?;
-        let field = stat[at + 1..]
-            .split(|b| b.is_ascii_whitespace())
-            .filter(|f| !f.is_empty())
-            .nth(19)?;
-        std::str::from_utf8(field).ok()?.parse::<i64>().ok()
-    });
+    let ticks = stat_field(pid, 19).and_then(|field| field.parse::<i64>().ok());
     let boot = std::fs::read(proc.join("stat")).ok().and_then(|stat| {
         let line = stat
             .split(|b| *b == b'\n')

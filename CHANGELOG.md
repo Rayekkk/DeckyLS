@@ -13,7 +13,8 @@ All notable changes to DeckyLS, newest first.
 ### 🔧 Changed
 
 - **lsfg-vk:** version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
-  running; every game stays on LSFG 3.1 with its settings.
+  running; every game stays on LSFG 3.1 with its settings. lsfg-vk is not installed while a game has it loaded, nor when its
+  config file cannot be saved.
 - **Panel:** the message of an unexpected error no longer names an internal error type.
 - **Panel:** when lsfg-vk's config file gives no version or is not plain text, the message says so in plain words.
 
@@ -21,6 +22,8 @@ All notable changes to DeckyLS, newest first.
 
 - **Games:** a setting written by hand in lsfg-vk's config file shows as lsfg-vk reads it (`1` as on), and one of a kind
   lsfg-vk refuses as its default, so the game's other settings can be changed in the panel again.
+- **lsfg-vk:** when you unpacked another release over the one DeckyLS installed, the panel shows the right version after a
+  restart, and a newer one is not offered as an update.
 - **lsfg-vk:** a damaged version number in DeckyLS's list of installed files can no longer make it forget the files.
 
 ## [2.0.0] - 2026-12-15

@@ -519,6 +519,12 @@ test('frontend panel', async () => {
     // an older release unpacked over DeckyLS's, and a version lsfg-vk itself could not tell
     ({ tree } = await shown({ ...base, lsfg: { ok: true, text: '', version: '2.0.0' } }));
     assert.ok(button(tree, 'Update lsfg-vk to 2.1.0'));
+    // a newer one is not taken back, and one cut short is finished
+    for (const [managed_version, version, offered] of [['2.1.0', '2.2.0', false], ['2.0.0', '2.10.0', false],
+      ['2.2.0', '', false], ['', '2.0.0', true], ['', '2.1.0', true], ['', '', true]]) {
+      ({ tree } = await shown({ ...base, managed_version, lsfg: { ok: true, text: '', version } }));
+      assert.equal(!!button(tree, 'Update lsfg-vk to 2.1.0'), offered, `${managed_version} ${version}`);
+    }
     ({ tree } = await shown({ ...base, lsfg: { ok: true, text: '', version: '' } }));
     assert.ok(find(tree, 'Field', 'Version 2.1.0'));
     assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined);

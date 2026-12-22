@@ -38,7 +38,8 @@ Differences on purpose:
 - The state of a game lsfg-vk may still join says `starting`.
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
 - A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
-  them for someone else's.
+  them for someone else's. The version in the list is corrected when another of its releases is there whole.
+- lsfg-vk is not installed while a running game has it loaded, nor when conf.toml cannot be saved.
 - A call with arguments of a wrong type or a wrong number of them gets `Unexpected error. Details are in the Decky log.`
   without a state. 1.1.0 refused some wrong types with the state and took others (`true` or `5.0` as an App ID); its
   answer to a wrong number, as to every unexpected error, also named the Python exception (`TypeError`).
