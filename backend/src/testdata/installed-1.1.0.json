@@ -1,0 +1,7 @@
+{
+ "version": "2.0.0",
+ "files": [
+  "/home/deck/.local/bin/lsfg-vk-cli",
+  "/home/deck/.local/lib/liblsfg-vk-layer.so"
+ ]
+}

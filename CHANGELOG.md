@@ -12,6 +12,7 @@ All notable changes to DeckyLS, newest first.
 
 - **Games:** a setting with a wrong kind of value in lsfg-vk's config file shows lsfg-vk's default instead, so the game's
   settings can be changed in the panel again.
+- **lsfg-vk:** a damaged version number in DeckyLS's list of installed files can no longer make it forget the files.
 
 ## [2.0.0] - 2026-12-15
 

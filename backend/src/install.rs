@@ -17,7 +17,7 @@ use dk::fs::{
 };
 use dk::{Error, json};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 pub const LSFG_VERSION: &str = "2.0.0";
 const URL: &str = "https://builds.lsfg-vk.dev/lsfg-vk-2.0.0.tar.xz";
@@ -241,13 +241,10 @@ pub fn find_release(
     Some((version, files))
 }
 
+/// The files are what the list is for: with one of them unreadable the last good copy knows more than the rest.
 fn valid_manifest(data: &Value) -> Result<(), String> {
-    let ok = data.get("version").is_some_and(Value::is_string)
-        && data
-            .get("files")
-            .and_then(Value::as_array)
-            .is_some_and(|f| f.iter().all(Value::is_string));
-    match ok && data.is_object() {
+    let files = data["files"].as_array();
+    match files.is_some_and(|f| f.iter().all(Value::is_string)) {
         true => Ok(()),
         false => Err("not a list of installed files".into()),
     }
@@ -260,6 +257,8 @@ pub struct Manifest {
     pub problem: String,
     pub version: String,
     pub files: Vec<String>,
+    /// The whole object as read, for the keys a newer version may have added.
+    data: Map<String, Value>,
 }
 
 impl Manifest {
@@ -286,22 +285,22 @@ impl Manifest {
                 .unwrap_or_default(),
             version: text(&value["version"]),
             files,
+            data: value.as_object().cloned().unwrap_or_default(),
         }
     }
 
     pub fn save(&mut self, version: &str, files: Vec<String>) -> Result<(), Error> {
-        write_json(
-            &self.path,
-            &json!({"version": version, "files": files}),
-            &Json::default(),
-        )?;
-        (self.version, self.files) = (version.to_owned(), files);
+        let mut data = self.data.clone();
+        data.insert("version".into(), json!(version));
+        data.insert("files".into(), json!(files));
+        write_json(&self.path, &Value::Object(data.clone()), &Json::default())?;
+        (self.version, self.files, self.data) = (version.to_owned(), files, data);
         Ok(())
     }
 
     pub fn clear(&mut self) -> Result<(), Error> {
         remove_json(&self.path, false)?;
-        (self.version, self.files) = (String::new(), vec![]);
+        (self.version, self.files, self.data) = (String::new(), vec![], Map::new());
         Ok(())
     }
 }
@@ -582,6 +581,37 @@ mod tests {
             damaged.problem
         );
         assert!(damaged.files.is_empty());
+    }
+
+    /// The list as 1.0.0, 1.0.1 and 1.1.0 wrote it, and one with a wrong version and a key of a newer DeckyLS.
+    #[test]
+    fn a_list_of_an_earlier_release_is_read_key_by_key() {
+        let released = include_str!("testdata/installed-1.1.0.json");
+        let dir = TempDir::new();
+        let path = dir.join("installed.json");
+        std::fs::write(&path, released).unwrap();
+        let mut manifest = Manifest::open(path.clone());
+        assert_eq!(
+            (manifest.problem.as_str(), manifest.version.as_str()),
+            ("", "2.0.0")
+        );
+        assert_eq!(manifest.files.len(), 2);
+        manifest.save("2.0.0", manifest.files.clone()).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), released);
+
+        std::fs::write(&path, r#"{"version": 2, "files": ["/a"], "new": {"x": 1}}"#).unwrap();
+        let mut manifest = Manifest::open(path.clone());
+        assert_eq!(
+            (manifest.problem.as_str(), manifest.version.as_str()),
+            ("", "")
+        );
+        assert_eq!(manifest.files, ["/a"]);
+        manifest.save("2.1.0", vec!["/b".into()]).unwrap();
+        let written: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        assert_eq!(
+            written,
+            json!({"version": "2.1.0", "files": ["/b"], "new": {"x": 1}})
+        );
     }
 
     /// A path in the archive: anything from a good one to one that climbs out of ~/.local.
