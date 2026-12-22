@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 
 use dk::plugin::{error, info, warn};
@@ -327,7 +328,7 @@ impl Lsfg {
         error!("saving the lsfg-vk config failed: {e}");
     }
 
-    pub async fn get_state(&self, shown: Shown) -> Result<Value, Error> {
+    pub async fn get_state(self: Rc<Self>, shown: Shown) -> Result<Value, Error> {
         Ok(ok(Some(self.state(&shown).await?)))
     }
 
@@ -447,12 +448,10 @@ impl Lsfg {
     }
 
     pub async fn set_profile(
-        &self,
-        ids: Vec<String>,
-        name: String,
-        settings: Settings,
-        shown: Shown,
+        self: Rc<Self>,
+        (ids, name, settings, appid, game): (Vec<String>, String, Settings, i64, String),
     ) -> Result<Value, Error> {
+        let shown = (appid, game);
         let settings = match checked(settings) {
             Ok(settings) if valid_ids(&ids) => settings,
             Ok(_) => return self.refuse(INVALID, &shown).await,
@@ -465,15 +464,22 @@ impl Lsfg {
         self.change(set, what, &shown).await
     }
 
-    pub async fn set_fp16(&self, allowed: bool, shown: Shown) -> Result<Value, Error> {
+    pub async fn set_fp16(
+        self: Rc<Self>,
+        (allowed, appid, game): (bool, i64, String),
+    ) -> Result<Value, Error> {
         let set = |data: &mut toml::Table| {
             config::set_global(data, "allow_fp16", toml::Value::Boolean(allowed))
         };
-        self.change(set, format!("allow_fp16 = {allowed}"), &shown)
+        self.change(set, format!("allow_fp16 = {allowed}"), &(appid, game))
             .await
     }
 
-    pub async fn remove_profile(&self, ids: Vec<String>, shown: Shown) -> Result<Value, Error> {
+    pub async fn remove_profile(
+        self: Rc<Self>,
+        (ids, appid, game): (Vec<String>, i64, String),
+    ) -> Result<Value, Error> {
+        let shown = (appid, game);
         if !valid_ids(&ids) {
             return self.refuse(INVALID, &shown).await;
         }
@@ -482,7 +488,7 @@ impl Lsfg {
             .await
     }
 
-    pub async fn reset_config(&self, shown: Shown) -> Result<Value, Error> {
+    pub async fn reset_config(self: Rc<Self>, shown: Shown) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
             match config::reset(&self.config_path) {
@@ -505,7 +511,7 @@ impl Lsfg {
         self.reply(&shown, err).await
     }
 
-    pub async fn install_lsfg(&self, shown: Shown) -> Result<Value, Error> {
+    pub async fn install_lsfg(self: Rc<Self>, shown: Shown) -> Result<Value, Error> {
         let _lock = self.lock.lock().await;
         let cli = install::find_cli(&self.home);
         if !cli.is_empty() && self.manifest(|m| m.files.is_empty()) {
@@ -586,7 +592,7 @@ impl Lsfg {
     }
 
     /// Remove the lsfg-vk files DeckyLS installed. The config file stays: it is the user's settings.
-    pub async fn remove_lsfg(&self, shown: Shown) -> Result<Value, Error> {
+    pub async fn remove_lsfg(self: Rc<Self>, shown: Shown) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
             let files = self.manifest(|m| m.files.clone());

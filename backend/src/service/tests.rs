@@ -2,8 +2,6 @@
 // Additional terms under GPL section 7: see ADDITIONAL-TERMS.md
 // Copyright (c) 2026 Rayek
 
-use std::rc::Rc;
-
 use dk::fs::fault;
 use dk::plugin::Plugin;
 use dk::rpc::Ready;

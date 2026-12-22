@@ -20,18 +20,9 @@ use std::rc::Rc;
 
 use dk::json;
 use dk::plugin::{Plugin, info};
-use dk::rpc::{Boundary, Ready, TypedMethods};
+use dk::rpc::{Boundary, Ready, TypedMethods, on};
 
 use service::Lsfg;
-
-/// `method` as a method of the panel: every call gets its own handle on `lsfg`. The types are those `method` works with.
-fn on<A, F, Fut>(lsfg: &Rc<Lsfg>, method: F) -> impl Fn(A) -> Fut + use<A, F, Fut>
-where
-    F: Fn(Rc<Lsfg>, A) -> Fut,
-{
-    let lsfg = lsfg.clone();
-    move |args| method(lsfg.clone(), args)
-}
 
 fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
     let rpc = Boundary::new(Some(ready.clone())).log_fails(true);
@@ -42,55 +33,49 @@ fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
             "get_state",
             &[],
             &[("appid", json!(0)), ("name", json!(""))],
-            on(&lsfg, |s, shown| async move { s.get_state(shown).await }),
+            on(&lsfg, Lsfg::get_state),
         )
         .rpc(
             &rpc,
             "set_profile",
             &["ids", "name", "settings"],
             &[("appid", json!(0)), ("game_name", json!(""))],
-            on(&lsfg, |s, (ids, name, settings, appid, game)| async move {
-                s.set_profile(ids, name, settings, (appid, game)).await
-            }),
+            on(&lsfg, Lsfg::set_profile),
         )
         .rpc(
             &rpc,
             "set_fp16",
             &["allowed"],
             &[("appid", json!(0)), ("game_name", json!(""))],
-            on(&lsfg, |s, (allowed, appid, game)| async move {
-                s.set_fp16(allowed, (appid, game)).await
-            }),
+            on(&lsfg, Lsfg::set_fp16),
         )
         .rpc(
             &rpc,
             "remove_profile",
             &["ids"],
             &[("appid", json!(0)), ("game_name", json!(""))],
-            on(&lsfg, |s, (ids, appid, game)| async move {
-                s.remove_profile(ids, (appid, game)).await
-            }),
+            on(&lsfg, Lsfg::remove_profile),
         )
         .rpc(
             &rpc,
             "reset_config",
             &[],
             &[("appid", json!(0)), ("name", json!(""))],
-            on(&lsfg, |s, shown| async move { s.reset_config(shown).await }),
+            on(&lsfg, Lsfg::reset_config),
         )
         .rpc(
             &rpc,
             "install_lsfg",
             &[],
             &[("appid", json!(0)), ("name", json!(""))],
-            on(&lsfg, |s, shown| async move { s.install_lsfg(shown).await }),
+            on(&lsfg, Lsfg::install_lsfg),
         )
         .rpc(
             &rpc,
             "remove_lsfg",
             &[],
             &[("appid", json!(0)), ("name", json!(""))],
-            on(&lsfg, |s, shown| async move { s.remove_lsfg(shown).await }),
+            on(&lsfg, Lsfg::remove_lsfg),
         )
         .rpc(
             &rpc,
