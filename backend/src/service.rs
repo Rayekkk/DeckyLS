@@ -13,16 +13,12 @@ use dk::plugin::{error, info, warn};
 use dk::rpc::{fail, ok};
 use dk::update::{Config, Updates};
 use dk::{Error, json};
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::{config, games, install, status, text};
+use crate::config::Settings;
+use crate::{config, games, install, status};
 
 const MAX_MULTIPLIER: i64 = 8; // lsfg-vk has no limit; past 8x a handheld's base frame rate is too low to be worth it
-const SWITCHES: [&str; 3] = [
-    "performance_mode",
-    "override_present_mode",
-    "preserve_swapchain_image_count",
-];
 /// How long a health check that failed or found a problem is shown before lsfg-vk is asked again.
 const HEALTH_RETRY: Duration = Duration::from_secs(60);
 /// How long after its start, in seconds, a game may still be on its way to lsfg-vk (Proton, launchers).
@@ -44,35 +40,8 @@ const LEGACY: [&str; 9] = [
     "dk_update.py",
 ];
 
-/// What lsfg-vk uses for a key a profile leaves out (lsfg-vk.dev/docs/configuration/configuration-options).
-fn lsfg_defaults() -> [(&'static str, Value); 5] {
-    [
-        ("multiplier", json!(2)),
-        ("flow_scale", json!(1.0)),
-        ("performance_mode", json!(false)),
-        ("override_present_mode", json!(true)),
-        ("preserve_swapchain_image_count", json!(false)),
-    ]
-}
-
-/// A value of conf.toml as the panel gets it.
-fn to_json(value: &toml::Value) -> Value {
-    match value {
-        toml::Value::String(s) => json!(s),
-        toml::Value::Integer(i) => json!(i),
-        // shortcut: Python sent NaN/Infinity (invalid JSON the panel cannot read); null here
-        toml::Value::Float(f) => {
-            serde_json::Number::from_f64(*f).map_or(Value::Null, Value::Number)
-        }
-        toml::Value::Boolean(b) => json!(b),
-        // shortcut: Python could not send a date at all (the call failed); its text here
-        toml::Value::Datetime(d) => json!(d.to_string()),
-        toml::Value::Array(items) => Value::Array(items.iter().map(to_json).collect()),
-        toml::Value::Table(t) => {
-            Value::Object(t.iter().map(|(k, v)| (k.clone(), to_json(v))).collect())
-        }
-    }
-}
+/// The game the panel shows: its App ID (0 = none) and its name.
+pub type Shown = (i64, String);
 
 /// What lsfg-vk matches the game by: the App ID, which Steam gives to non-Steam games too. The executable only when
 /// the game's profile already names it (made by hand, or by DeckyLS 1.x for non-Steam games), as lsfg-vk then uses
@@ -89,78 +58,32 @@ fn ids_of(appid: &str, exe: &str, data: Option<&toml::Table>) -> Vec<String> {
     ids
 }
 
-/// `str(appid)`, when the panel's appid is a positive int (Python's `True` is one too).
-fn running_game(appid: &Value) -> Option<String> {
-    match appid {
-        Value::Bool(true) => Some("True".into()),
-        Value::Number(n) if !n.is_f64() => n.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
-        _ => None,
-    }
+fn valid_ids(ids: &[String]) -> bool {
+    (1..=8).contains(&ids.len()) && ids.iter().all(|id| (1..=128).contains(&id.chars().count()))
 }
 
-/// Game ids from the panel, or None when anything is off.
-fn valid_ids(ids: &Value) -> Option<Vec<String>> {
-    let list = ids.as_array()?;
-    if !(1..=8).contains(&list.len()) {
-        return None;
+/// The panel's settings with the flow scale rounded, or why they are refused.
+fn checked(settings: Settings) -> Result<Settings, &'static str> {
+    if settings.multiplier > MAX_MULTIPLIER {
+        return Err(TOO_MANY);
     }
-    list.iter()
-        .map(|i| {
-            i.as_str()
-                .filter(|s| (1..=128).contains(&s.chars().count()))
-                .map(str::to_owned)
-        })
-        .collect()
+    if settings.multiplier < 1 || !(0.25..=1.0).contains(&settings.flow_scale) {
+        return Err(INVALID);
+    }
+    // through text: the nearest two-decimal value, as DeckyLS 1.x rounded
+    let flow_scale = format!("{:.2}", settings.flow_scale);
+    Ok(Settings {
+        flow_scale: flow_scale.parse().expect("a number"),
+        ..settings
+    })
 }
 
-/// The panel's settings for one game, checked and normalised, or None when anything is off.
-fn settings(value: &Value) -> Option<Vec<(String, toml::Value)>> {
-    let map = value.as_object()?;
-    let wanted: HashSet<&str> = lsfg_defaults().iter().map(|(k, _)| *k).collect();
-    if map.len() != wanted.len() || !map.keys().all(|k| wanted.contains(k.as_str())) {
-        return None;
-    }
-    let multiplier = map["multiplier"]
-        .as_number()
-        .filter(|n| !n.is_f64())?
-        .as_i64()?;
-    let flow = map["flow_scale"].as_f64()?;
-    if !(1..=MAX_MULTIPLIER).contains(&multiplier)
-        || !flow.is_finite()
-        || !(0.25..=1.0).contains(&flow)
-    {
-        return None;
-    }
-    if SWITCHES.iter().any(|k| !map[*k].is_boolean()) {
-        return None;
-    }
-    // round(flow, 2): the closest two-decimal value, ties to even on the exact binary value as in Python
-    let flow: f64 = format!("{flow:.2}").parse().expect("a number");
-    Some(
-        map.iter()
-            .map(|(k, v)| {
-                let v = match (k.as_str(), v) {
-                    ("flow_scale", _) => toml::Value::Float(flow),
-                    ("multiplier", _) => toml::Value::Integer(multiplier),
-                    (_, v) => toml::Value::Boolean(v.as_bool().expect("checked above")),
-                };
-                (k.clone(), v)
-            })
-            .collect(),
-    )
-}
-
+/// A profile as the panel gets it.
 fn view(profile: &toml::Table) -> Value {
-    let mut out: Map<String, Value> = lsfg_defaults()
-        .into_iter()
-        .map(|(k, v)| (k.to_owned(), profile.get(k).map_or(v, to_json)))
-        .collect();
-    out.insert(
-        "name".into(),
-        profile.get("name").map_or(json!(""), to_json),
-    );
-    out.insert("ids".into(), json!(config::profile_ids(profile)));
-    Value::Object(out)
+    let mut out = json!(Settings::of(profile));
+    out["name"] = json!(config::profile_name(profile));
+    out["ids"] = json!(config::profile_ids(profile));
+    out
 }
 
 /// Every installed game with its settings (null = never set up), plus profiles that match no installed game
@@ -188,9 +111,9 @@ fn library(games: &[games::Game], data: Option<&toml::Table>) -> Vec<Value> {
     {
         let ids = config::profile_ids(profile);
         if !ids.is_empty() && !matched.contains(&index) && !config::is_placeholder(profile) {
-            let name = match profile.get("name") {
-                Some(name) if text::toml_truthy(name) => text::toml_text(name),
-                _ => ids[0].clone(),
+            let name = match config::profile_name(profile) {
+                "" => &ids[0],
+                name => name,
             };
             entries.push(json!({"appid": 0, "name": name, "ids": ids, "settings": view(profile)}));
         }
@@ -205,10 +128,10 @@ fn now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// The joined profile of one game session: (profile, how it was identified), and when it was last looked for.
+/// The joined profile of one game session, and when it was last looked for.
 struct Joined {
     key: (String, u64),
-    attached: Option<(String, String)>,
+    attached: Option<status::Attached>,
     checked: Instant,
     /// The journal was read up to here (seconds since the epoch), if it could be read at all.
     until: Option<f64>,
@@ -217,12 +140,12 @@ struct Joined {
 /// lsfg-vk's verdict on this program file (path, mtime).
 struct Health {
     key: (String, SystemTime),
-    value: Value,
+    verdict: Option<install::Verdict>,
     /// When the check failed to run or found a problem; lsfg-vk looks at more files than this program.
     failed: Option<Instant>,
 }
 
-/// The plugin's state between calls (`self` in Python).
+/// The plugin's state between calls.
 pub struct Lsfg {
     home: PathBuf,
     plugin_dir: PathBuf,
@@ -317,14 +240,14 @@ impl Lsfg {
         self.recover(install::RELEASES);
         let found = status::lossless_scaling(&self.home);
         // a file that cannot be read is reported by every state the panel gets
-        let _ = self.load_config(found["dll"].as_str().unwrap_or_default());
+        let _ = self.load_config(&found.dll);
     }
 
     fn manifest<T>(&self, f: impl FnOnce(&mut install::Manifest) -> T) -> T {
         f(self.manifest.borrow_mut().as_mut().expect("set in on_main"))
     }
 
-    async fn healthcheck(&self) -> Value {
+    async fn healthcheck(&self) -> Option<install::Verdict> {
         let cli = install::find_cli(&self.home);
         let key = match cli.is_empty() {
             true => None,
@@ -337,20 +260,20 @@ impl Lsfg {
             && *key == known.key
             && known.failed.is_none_or(|at| at.elapsed() < HEALTH_RETRY)
         {
-            return known.value.clone();
+            return known.verdict.clone();
         }
-        let value = install::healthcheck(&cli).await;
+        let verdict = install::healthcheck(&cli).await;
         *self.health.borrow_mut() = key.map(|key| Health {
             key,
-            value: value.clone(),
-            failed: (value["ok"] != true).then(Instant::now),
+            verdict: verdict.clone(),
+            failed: verdict.as_ref().is_none_or(|v| !v.ok).then(Instant::now),
         });
-        value
+        verdict
     }
 
     /// The profile lsfg-vk joined the game with: read from the journal until it has joined (at most every
     /// 10 s, each time only its new lines), then remembered for that game session.
-    async fn attached(&self, appid: &str, started: f64) -> Option<(String, String)> {
+    async fn attached(&self, appid: &str, started: f64) -> Option<status::Attached> {
         let key = (appid.to_owned(), started.to_bits());
         let known = self
             .joined
@@ -404,13 +327,17 @@ impl Lsfg {
         error!("saving the lsfg-vk config failed: {e}");
     }
 
-    pub async fn state(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+    pub async fn get_state(&self, shown: Shown) -> Result<Value, Error> {
+        Ok(ok(Some(self.state(&shown).await?)))
+    }
+
+    async fn state(&self, shown: &Shown) -> Result<Value, Error> {
         let health = self.healthcheck().await;
         let (managed, managed_version) =
             self.manifest(|m| (!m.files.is_empty(), m.version.clone()));
         let home_ls = self.home.clone();
         let ls_status = dk::blocking(move || Ok(status::lossless_scaling(&home_ls))).await?;
-        let config = self.load_config(ls_status["dll"].as_str().unwrap_or_default());
+        let config = self.load_config(&ls_status.dll);
         let mut state = json!({
             "version": self.version,
             "home": self.home.to_string_lossy(), // the panel shows a downloaded update's path as ~/…
@@ -433,13 +360,11 @@ impl Lsfg {
                 None
             }
         };
-        let fp16 = data
-            .as_ref()
-            .and_then(|d| d.get("global")?.get("allow_fp16"))
-            .is_none_or(text::toml_truthy);
-        state["allow_fp16"] = json!(fp16);
+        state["allow_fp16"] = json!(data.as_ref().is_none_or(config::allows_fp16));
         state["games"] = json!(library(&self.games.get(&self.home).await?, data.as_ref()));
-        if let Some(key) = running_game(appid) {
+        let (appid, name) = shown;
+        if *appid > 0 {
+            let key = appid.to_string();
             let (k, proc) = (key.clone(), self.proc.clone());
             // a walk of /proc, off the event loop
             let running = dk::blocking(move || Ok(status::find_game(&k, &proc))).await?;
@@ -452,15 +377,9 @@ impl Lsfg {
                 .as_ref()
                 .and_then(|d| config::find(d, &ids).map(|i| config::profile(d, i)));
             // Only a game set to 2x or more needs to know whether lsfg-vk joined it; the others show "Off".
-            let multiplier = match profile {
-                Some(p) => p
-                    .get("multiplier")
-                    .cloned()
-                    .unwrap_or(toml::Value::Integer(2)),
-                None => toml::Value::Integer(1),
-            };
+            let on = profile.is_some_and(|p| Settings::of(p).multiplier > 1);
             let started = running.as_ref().map_or(0.0, |r| r.started);
-            let wanted = matches!(multiplier, toml::Value::Integer(m) if m > 1) && started != 0.0;
+            let wanted = on && started != 0.0;
             let attached = match wanted {
                 true => self.attached(&key, started).await,
                 false => None,
@@ -470,11 +389,11 @@ impl Lsfg {
                 wanted && attached.is_none() && (0.0..JOIN_TIME).contains(&(now() - started));
             state["game"] = json!({
                 "appid": appid,
-                "name": text::json_text(name).chars().take(128).collect::<String>(),
+                "name": name.chars().take(128).collect::<String>(),
                 "ids": ids,
                 "running": running.is_some(),
                 "settings": profile.map_or(Value::Null, view),
-                "attached": attached.map(|(profile, via)| json!({"profile": profile, "via": via})),
+                "attached": attached,
             });
             if starting {
                 state["game"]["starting"] = json!(true);
@@ -484,8 +403,8 @@ impl Lsfg {
     }
 
     /// The answer to a change: the new state, and the change's error when it failed.
-    async fn reply(&self, appid: &Value, name: &Value, error: String) -> Result<Value, Error> {
-        let state = self.state(appid, name).await?;
+    async fn reply(&self, shown: &Shown, error: String) -> Result<Value, Error> {
+        let state = self.state(shown).await?;
         Ok(match error.is_empty() {
             true => ok(Some(state)),
             false => fail(error, Some(state)),
@@ -493,18 +412,17 @@ impl Lsfg {
     }
 
     /// A change refused before it started: the reason stays in the panel (the boundary logs the refusal).
-    async fn refuse(&self, why: &str, appid: &Value, name: &Value) -> Result<Value, Error> {
+    async fn refuse(&self, why: &str, shown: &Shown) -> Result<Value, Error> {
         *self.error.borrow_mut() = why.to_owned();
-        self.reply(appid, name, why.to_owned()).await
+        self.reply(shown, why.to_owned()).await
     }
 
-    /// Apply change(data) to the config file; answers with the state for the running game (appid, name).
+    /// Apply change(data) to the config file; answers with the state for the game shown.
     async fn change(
         &self,
         change: impl FnOnce(&mut toml::Table),
         what: String,
-        appid: &Value,
-        name: &Value,
+        shown: &Shown,
     ) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
@@ -512,7 +430,7 @@ impl Lsfg {
             let found = dk::blocking(move || Ok(status::lossless_scaling(&home))).await?;
             let saved = config::load(&self.config_path).and_then(|mut data| {
                 change(&mut data);
-                let dll = found["dll"].as_str().unwrap_or_default();
+                let dll = &found.dll;
                 config::set_dll(&mut data, dll, &dk::steam::root(&self.home));
                 config::save(&self.config_path, &mut data)
             });
@@ -525,77 +443,46 @@ impl Lsfg {
             }
             self.error.borrow().clone()
         };
-        self.reply(appid, name, err).await
+        self.reply(shown, err).await
     }
 
     pub async fn set_profile(
         &self,
-        ids: &Value,
-        name: &Value,
-        settings: &Value,
-        appid: &Value,
-        game: &Value,
+        ids: Vec<String>,
+        name: String,
+        settings: Settings,
+        shown: Shown,
     ) -> Result<Value, Error> {
-        let clean = self::settings(settings);
-        let (Some(ids), Some(name), Some(clean)) = (valid_ids(ids), name.as_str(), clean) else {
-            let many = settings["multiplier"].as_i64() > Some(MAX_MULTIPLIER);
-            let why = if many { TOO_MANY } else { INVALID };
-            return self.refuse(why, appid, game).await;
+        let settings = match checked(settings) {
+            Ok(settings) if valid_ids(&ids) => settings,
+            Ok(_) => return self.refuse(INVALID, &shown).await,
+            Err(why) => return self.refuse(why, &shown).await,
         };
-        let shown: String = name.trim().chars().take(128).collect();
-        let name = if shown.is_empty() {
-            ids[0].clone()
-        } else {
-            shown
-        };
-        let what = format!(
-            "profile {}: {}",
-            text::json_text(&json!(ids)),
-            // the values written, as Python logged them (flow_scale rounded)
-            text::json_text(&Value::Object(
-                clean.iter().map(|(k, v)| (k.clone(), to_json(v))).collect()
-            ))
-        );
-        self.change(
-            |data| config::set_profile(data, &name, &ids, clean),
-            what,
-            appid,
-            game,
-        )
-        .await
+        let name: String = name.trim().chars().take(128).collect();
+        let name = if name.is_empty() { &ids[0] } else { &name };
+        let what = format!("profile {ids:?}: {settings:?}");
+        let set = |data: &mut toml::Table| config::set_profile(data, name, &ids, settings);
+        self.change(set, what, &shown).await
     }
 
-    pub async fn set_fp16(
-        &self,
-        allowed: &Value,
-        appid: &Value,
-        game: &Value,
-    ) -> Result<Value, Error> {
-        let Some(allowed) = allowed.as_bool() else {
-            return self.refuse(INVALID, appid, game).await;
-        };
-        let what = format!("allow_fp16 = {}", if allowed { "True" } else { "False" });
+    pub async fn set_fp16(&self, allowed: bool, shown: Shown) -> Result<Value, Error> {
         let set = |data: &mut toml::Table| {
             config::set_global(data, "allow_fp16", toml::Value::Boolean(allowed))
         };
-        self.change(set, what, appid, game).await
-    }
-
-    pub async fn remove_profile(
-        &self,
-        ids: &Value,
-        appid: &Value,
-        game: &Value,
-    ) -> Result<Value, Error> {
-        let Some(ids) = valid_ids(ids) else {
-            return self.refuse(INVALID, appid, game).await;
-        };
-        let what = format!("profile {}: removed", text::json_text(&json!(ids)));
-        self.change(|data| config::remove_ids(data, &ids), what, appid, game)
+        self.change(set, format!("allow_fp16 = {allowed}"), &shown)
             .await
     }
 
-    pub async fn reset_config(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+    pub async fn remove_profile(&self, ids: Vec<String>, shown: Shown) -> Result<Value, Error> {
+        if !valid_ids(&ids) {
+            return self.refuse(INVALID, &shown).await;
+        }
+        let what = format!("profile {ids:?}: removed");
+        self.change(|data| config::remove_ids(data, &ids), what, &shown)
+            .await
+    }
+
+    pub async fn reset_config(&self, shown: Shown) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
             match config::reset(&self.config_path) {
@@ -615,10 +502,10 @@ impl Lsfg {
             }
             self.error.borrow().clone()
         };
-        self.reply(appid, name, err).await
+        self.reply(&shown, err).await
     }
 
-    pub async fn install_lsfg(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+    pub async fn install_lsfg(&self, shown: Shown) -> Result<Value, Error> {
         let _lock = self.lock.lock().await;
         let cli = install::find_cli(&self.home);
         if !cli.is_empty() && self.manifest(|m| m.files.is_empty()) {
@@ -626,7 +513,7 @@ impl Lsfg {
                 "lsfg-vk is already installed by something else; DeckyLS uses that installation.";
             *self.error.borrow_mut() = why.to_owned();
             drop(_lock);
-            return self.reply(appid, name, why.to_owned()).await;
+            return self.reply(&shown, why.to_owned()).await;
         }
         *self.busy.borrow_mut() = "Downloading lsfg-vk…".into();
         self.error.borrow_mut().clear();
@@ -650,7 +537,7 @@ impl Lsfg {
             Err(e) => return Err(e),
         };
         drop(_lock);
-        self.reply(appid, name, err).await
+        self.reply(&shown, err).await
     }
 
     async fn install_steps(&self) -> Result<(), Error> {
@@ -699,7 +586,7 @@ impl Lsfg {
     }
 
     /// Remove the lsfg-vk files DeckyLS installed. The config file stays: it is the user's settings.
-    pub async fn remove_lsfg(&self, appid: &Value, name: &Value) -> Result<Value, Error> {
+    pub async fn remove_lsfg(&self, shown: Shown) -> Result<Value, Error> {
         let err = {
             let _lock = self.lock.lock().await;
             let files = self.manifest(|m| m.files.clone());
@@ -733,7 +620,7 @@ impl Lsfg {
             *self.health.borrow_mut() = None;
             self.error.borrow().clone()
         };
-        self.reply(appid, name, err).await
+        self.reply(&shown, err).await
     }
 }
 

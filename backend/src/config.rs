@@ -7,12 +7,14 @@
 //! lsfg-vk watches the file and reloads it in running games, so a write takes effect within a second.
 //! Profiles and keys DeckyLS does not manage are written back unchanged; comments are not (the parser drops them),
 //! so the user's own file is copied once to conf.toml.bak-deckyls before the first write. The file is written as
-//! DeckyLS 1.x wrote it, byte for byte, and never in a form that reads back differently.
+//! DeckyLS 1.x wrote it (only a very small or large number may look different), and never in a form that reads back
+//! differently.
 
 use std::path::{Path, PathBuf};
 
 use dk::Error;
 use dk::fs::{Content, WriteOptions, write_atomic};
+use serde::{Deserialize, Serialize};
 use toml::{Table, Value};
 
 pub const VERSION: i64 = 2;
@@ -23,8 +25,58 @@ const RESET_HINT: &str =
     "Press Reset config file to start a new one; the old file is kept next to it.";
 /// lsfg-vk rejects a file without profiles; this one stands in when no game has one and matches nothing.
 pub const PLACEHOLDER_ID: &str = "deckyls-no-game";
-/// Python's class for the errors of this module (`lsfg_config.ConfigError`).
-pub const CONFIG_ERROR: &str = "ConfigError";
+/// The error for a file DeckyLS cannot use or write; its text is for the panel.
+pub const CONFIG_ERROR: &str = "Config";
+
+/// One game's settings, named and ordered as in its profile.
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Settings {
+    pub multiplier: i64,
+    pub flow_scale: f64,
+    pub performance_mode: bool,
+    pub override_present_mode: bool,
+    pub preserve_swapchain_image_count: bool,
+}
+
+impl Default for Settings {
+    /// What lsfg-vk uses for a key a profile leaves out (lsfg-vk.dev/docs/configuration/configuration-options).
+    fn default() -> Self {
+        Self {
+            multiplier: 2,
+            flow_scale: 1.0,
+            performance_mode: false,
+            override_present_mode: true,
+            preserve_swapchain_image_count: false,
+        }
+    }
+}
+
+impl Settings {
+    /// A profile's settings, key by key: one with a value of a wrong type counts as left out.
+    pub fn of(profile: &Table) -> Self {
+        let default = Self::default();
+        let switch = |key, default| profile.get(key).and_then(Value::as_bool).unwrap_or(default);
+        let flow_scale = match profile.get("flow_scale") {
+            Some(Value::Float(flow)) => *flow,
+            Some(Value::Integer(flow)) => *flow as f64,
+            _ => default.flow_scale,
+        };
+        Self {
+            multiplier: profile
+                .get("multiplier")
+                .and_then(Value::as_integer)
+                .unwrap_or(default.multiplier),
+            flow_scale,
+            performance_mode: switch("performance_mode", default.performance_mode),
+            override_present_mode: switch("override_present_mode", default.override_present_mode),
+            preserve_swapchain_image_count: switch(
+                "preserve_swapchain_image_count",
+                default.preserve_swapchain_image_count,
+            ),
+        }
+    }
+}
 
 fn config_error(message: impl Into<String>) -> Error {
     Error::new(CONFIG_ERROR, message)
@@ -48,7 +100,7 @@ fn empty() -> Table {
     data
 }
 
-/// tomllib's text for a parser error: its message, then where.
+/// The parser's message, then where.
 fn parse_error(text: &str, e: &toml::de::Error) -> String {
     let message = e.message().trim_end_matches('\n').to_owned();
     match e.span() {
@@ -62,7 +114,6 @@ fn parse_error(text: &str, e: &toml::de::Error) -> String {
     }
 }
 
-/// TOML text as tomllib reads it.
 // deliberate: no random-data test of its own; those of `read` reach it with the same text
 fn parse(text: &str) -> Result<Table, String> {
     toml::from_str::<Table>(text).map_err(|e| parse_error(text, &e))
@@ -82,13 +133,15 @@ pub fn load(path: &Path) -> Result<Table, Error> {
 fn read(bytes: &[u8]) -> Result<Table, Error> {
     let text =
         std::str::from_utf8(bytes).map_err(|e| unreadable(&dk::json::utf8_message(bytes, &e)))?;
-    // shortcut: the parser's own messages say the same as tomllib's in other words
     let mut data = parse(text).map_err(|e| unreadable(&e))?;
     let version = data.get("version");
     let current = matches!(version, Some(Value::Integer(VERSION)))
         || matches!(version, Some(Value::Float(f)) if *f == VERSION as f64);
     if !current {
-        let shown = version.map_or_else(|| "None".to_owned(), crate::text::toml_repr);
+        let shown = match version {
+            None => "None".to_owned(),
+            Some(v) => value(v).unwrap_or_else(|_| v.type_str().to_owned()),
+        };
         return Err(config_error(format!(
             "{SHOWN} is not an lsfg-vk 2 configuration (version = {shown}), for example one left by an older \
              plugin. {RESET_HINT}"
@@ -179,6 +232,14 @@ pub fn profile_ids(profile: &Table) -> Vec<String> {
     }
 }
 
+/// The profile's name, "" when it has none.
+pub fn profile_name(profile: &Table) -> &str {
+    profile
+        .get("name")
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+}
+
 /// The index of the first profile that matches any of ids, as lsfg-vk itself picks the first match.
 pub fn find(data: &Table, ids: &[String]) -> Option<usize> {
     profiles(data).iter().position(|p| {
@@ -227,8 +288,8 @@ fn active_in(ids: &[String]) -> Value {
     }
 }
 
-/// Create or change the profile matching ids; settings are lsfg-vk profile keys and their values.
-pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Vec<(String, Value)>) {
+/// Create or change the profile matching ids; its other keys stay.
+pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Settings) {
     profiles_mut(data).retain(|p| !p.as_table().is_some_and(is_placeholder));
     let index = match find(data, ids) {
         Some(index) => {
@@ -268,9 +329,15 @@ pub fn set_profile(data: &mut Table, name: &str, ids: &[String], settings: Vec<(
         let name = format!("{name} ({})", ids[0]);
         profile.insert("name".into(), Value::String(name));
     }
-    for (key, value) in settings {
-        profile.insert(key, value);
-    }
+    profile.extend(Table::try_from(settings).expect("numbers and switches"));
+}
+
+/// Whether lsfg-vk may use FP16, which it may unless the file says no.
+pub fn allows_fp16(data: &Table) -> bool {
+    data["global"]
+        .get("allow_fp16")
+        .and_then(Value::as_bool)
+        .unwrap_or(true)
 }
 
 /// Set a key of lsfg-vk's `[global]` section.
@@ -313,25 +380,12 @@ fn key(key: &str) -> Result<String, Error> {
     }
 }
 
-/// Python's type name of a value DeckyLS cannot write back.
-fn type_name(v: &Value) -> &'static str {
-    match v {
-        Value::Float(_) => "float",
-        Value::Table(_) => "dict",
-        Value::Datetime(d) => match (d.date.is_some(), d.time.is_some()) {
-            (true, true) => "datetime",
-            (true, false) => "date",
-            _ => "time",
-        },
-        _ => "object",
-    }
-}
-
+/// The value as TOML text; a table, a date and an infinite number have none here.
 fn value(v: &Value) -> Result<String, Error> {
     Ok(match v {
         Value::Boolean(b) => b.to_string(),
         Value::Integer(i) => i.to_string(),
-        Value::Float(f) if f.is_finite() => crate::text::float_text(*f),
+        Value::Float(f) if f.is_finite() => format!("{f:?}"),
         // JSON string escapes are valid TOML basic-string escapes; TOML also forbids a raw DEL, which JSON keeps.
         Value::String(s) => {
             dk::json::dumps(&serde_json::Value::String(s.clone()), None).replace('\x7f', "\\u007f")
@@ -343,7 +397,7 @@ fn value(v: &Value) -> Result<String, Error> {
         other => {
             return Err(config_error(format!(
                 "DeckyLS cannot write a value of type {} back; the file is left as it is.",
-                type_name(other)
+                other.type_str()
             )));
         }
     })
@@ -429,8 +483,8 @@ mod tests {
     fn a_profile_never_shares_the_name_of_an_earlier_one() {
         let name = |data: &Table, n: usize| profile(data, n)["name"].as_str().unwrap().to_owned();
         let mut data = empty();
-        set_profile(&mut data, "Same", &ids(&["1"]), vec![]);
-        set_profile(&mut data, "Same", &ids(&["2"]), vec![]);
+        set_profile(&mut data, "Same", &ids(&["1"]), Settings::default());
+        set_profile(&mut data, "Same", &ids(&["2"]), Settings::default());
         assert_eq!(
             (name(&data, 0), name(&data, 1)),
             ("Same".into(), "Same (2)".into())
@@ -440,40 +494,97 @@ mod tests {
             b"version = 2\n[[profile]]\nname='Same'\nactive_in='1'\n[[profile]]\nname='Same'\nactive_in='2'\n",
         )
         .unwrap();
-        set_profile(&mut data, "x", &ids(&["1"]), vec![]);
-        set_profile(&mut data, "x", &ids(&["2"]), vec![]);
+        set_profile(&mut data, "x", &ids(&["1"]), Settings::default());
+        set_profile(&mut data, "x", &ids(&["2"]), Settings::default());
         assert_eq!(
             (name(&data, 0), name(&data, 1)),
             ("Same".into(), "Same (2)".into())
         );
     }
 
-    /// The bytes DeckyLS 1.x (Python 3.14, lsfg_config.dumps) wrote for the same data.
+    /// conf.toml as 1.0.0, 1.0.1 and 1.1.0 wrote it: a hand-made profile, a Steam game and a non-Steam one.
+    const RELEASED: &str = include_str!("testdata/conf-1.1.0.toml");
+
     #[test]
-    fn writes_what_python_wrote() {
+    fn a_file_of_an_earlier_release_is_read_and_written_as_it_was() {
+        let mut data = read(RELEASED.as_bytes()).unwrap();
+        assert_eq!(dumps(&data).unwrap(), RELEASED);
+        let settings: Vec<Settings> = all(&data).map(Settings::of).collect();
+        let game = Settings {
+            multiplier: 3,
+            flow_scale: 0.75,
+            performance_mode: true,
+            ..Settings::default()
+        };
+        assert_eq!(
+            settings,
+            [
+                Settings {
+                    multiplier: 10,
+                    ..Settings::default()
+                },
+                game,
+                Settings {
+                    multiplier: 1,
+                    performance_mode: true,
+                    ..Settings::default()
+                },
+            ]
+        );
+        assert!(!allows_fp16(&data));
+        // the same settings saved again change nothing, other ones only their own lines
+        set_profile(&mut data, "x", &ids(&["1145350"]), game);
+        assert_eq!(dumps(&data).unwrap(), RELEASED);
+        let faster = Settings {
+            multiplier: 4,
+            ..game
+        };
+        set_profile(&mut data, "x", &ids(&["1145350"]), faster);
+        let changed = RELEASED.replace("multiplier = 3", "multiplier = 4");
+        assert_eq!(dumps(&data).unwrap(), changed);
+    }
+
+    #[test]
+    fn a_new_file_is_written_as_earlier_releases_wrote_it() {
         let mut data = load(Path::new("/nonexistent/conf.toml")).unwrap();
         set_global(&mut data, "allow_fp16", Value::Boolean(false));
-        let settings = vec![
-            ("multiplier".to_owned(), Value::Integer(3)),
-            ("flow_scale".to_owned(), Value::Float(0.75)),
-            ("performance_mode".to_owned(), Value::Boolean(true)),
-        ];
-        set_profile(
-            &mut data,
-            "Hades \"II\"\u{7f}",
-            &ids(&["1145350"]),
-            settings,
-        );
-        set_profile(&mut data, "x", &ids(&["2147483649", "game.exe"]), vec![]);
-        let tiny = vec![("flow_scale".to_owned(), Value::Float(1e-5))];
-        set_profile(&mut data, "big", &ids(&["5"]), tiny);
+        let name = "Hades \"II\"\u{7f}";
+        set_profile(&mut data, name, &ids(&["1145350"]), Settings::default());
         assert_eq!(
             dumps(&data).unwrap(),
             "version = 2\n\n[global]\nallow_fp16 = false\n\n[[profile]]\nname = \"Hades \\\"II\\\"\\u007f\"\n\
-             active_in = \"1145350\"\nmultiplier = 3\nflow_scale = 0.75\nperformance_mode = true\n\n[[profile]]\n\
-             name = \"x\"\nactive_in = [\"2147483649\", \"game.exe\"]\n\n[[profile]]\nname = \"big\"\n\
-             active_in = \"5\"\nflow_scale = 1e-05\n"
+             active_in = \"1145350\"\nmultiplier = 2\nflow_scale = 1.0\nperformance_mode = false\n\
+             override_present_mode = true\npreserve_swapchain_image_count = false\n"
         );
+    }
+
+    /// A value of a wrong type takes nothing else with it, and keys DeckyLS does not know stay.
+    #[test]
+    fn a_damaged_key_leaves_the_others() {
+        let mut data = read(
+            b"version = 2\nnew = 'top'\n[global]\nallow_fp16 = 'yes'\nnew = [1]\n[[profile]]\nname = 7\n\
+              active_in = ['1', 5]\nmultiplier = 'x'\nflow_scale = true\nperformance_mode = true\n\
+              override_present_mode = 0\npreserve_swapchain_image_count = true\nnew = 1.5\n",
+        )
+        .unwrap();
+        let settings = Settings {
+            performance_mode: true,
+            preserve_swapchain_image_count: true,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::of(profile(&data, 0)), settings);
+        assert_eq!(profile_name(profile(&data, 0)), "");
+        assert_eq!(profile_ids(profile(&data, 0)), ids(&["1"]));
+        assert!(allows_fp16(&data));
+        set_profile(&mut data, "x", &ids(&["1"]), settings);
+        let text = dumps(&data).unwrap();
+        assert!(text.contains("new = \"top\"\n"), "{text}");
+        assert!(text.contains("allow_fp16 = \"yes\"\nnew = [1]\n"), "{text}");
+        assert!(
+            text.contains("multiplier = 2\nflow_scale = 1.0\n"),
+            "{text}"
+        );
+        assert!(text.ends_with("new = 1.5\n"), "{text}");
     }
 
     #[test]
@@ -482,14 +593,14 @@ mod tests {
         let e = dumps(&data).unwrap_err();
         assert_eq!(
             e.message(),
-            "DeckyLS cannot write a value of type date back; the file is left as it is."
+            "DeckyLS cannot write a value of type datetime back; the file is left as it is."
         );
         let data = read(b"version = 2\n\"a b\" = 1\n[global]\nx = {a = 1}\n").unwrap();
-        assert!(dumps(&data).unwrap_err().message().contains("type dict"));
+        assert!(dumps(&data).unwrap_err().message().contains("type table"));
         let data = read(b"version = 2\n\"a b\" = nan\n").unwrap();
         assert!(dumps(&data).unwrap_err().message().contains("type float"));
         let mut data = read(b"version = 2\n\"a b\" = 1\n").unwrap();
-        set_profile(&mut data, "n", &ids(&["1"]), vec![]);
+        set_profile(&mut data, "n", &ids(&["1"]), Settings::default());
         assert!(
             dumps(&data)
                 .unwrap()
@@ -519,7 +630,7 @@ mod tests {
             load(&path)
                 .unwrap_err()
                 .message()
-                .contains("(version = '2')")
+                .contains("(version = \"2\")")
         );
         std::fs::write(&path, "version = 2.0\n").unwrap();
         assert!(load(&path).is_ok());
@@ -621,7 +732,7 @@ mod tests {
         .unwrap();
         assert_eq!(find(&data, &ids(&["1"])), Some(0));
         assert_eq!(profile_ids(profile(&data, 0)), ids(&["1", "x.exe"]));
-        set_profile(&mut data, "n", &ids(&["x.exe", "9"]), vec![]);
+        set_profile(&mut data, "n", &ids(&["x.exe", "9"]), Settings::default());
         assert_eq!(
             profile(&data, 0)["active_in"],
             Value::Array(vec!["1".into(), "x.exe".into(), "9".into()])
@@ -703,8 +814,7 @@ mod tests {
         #[test]
         fn a_changed_game_leaves_the_rest_of_the_file_as_it_was(data in usable(), name in any::<String>()) {
             let mut changed = read(dumps(&data).unwrap().as_bytes()).unwrap();
-            let multiplier = vec![("multiplier".to_owned(), Value::Integer(2))];
-            set_profile(&mut changed, &name, &ids(&["new"]), multiplier);
+            set_profile(&mut changed, &name, &ids(&["new"]), Settings::default());
             let mut back = read(dumps(&changed).unwrap().as_bytes()).unwrap();
             let added = profiles_mut(&mut back).pop().unwrap();
             prop_assert_eq!(&added["multiplier"], &Value::Integer(2));

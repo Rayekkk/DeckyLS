@@ -35,3 +35,10 @@ Differences on purpose:
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
 - A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
   them for someone else's.
+- A call with arguments of a wrong type, which the panel never sends, gets `Unexpected error. Details are in the Decky
+  log.` without a state. 1.1.0 refused some of them with the state and took others (`true` or `5.0` as an App ID).
+- A key of a profile with a value of a wrong type shows as lsfg-vk's default, and a name that is no text as no name; 1.1.0
+  sent the value as it was, and then refused changes of that game.
+- `allow_fp16` counts as off only when it is `false`; 1.1.0 also took `0` and an empty value for off.
+- A very small or large number is written as `1e-5`, not `1e-05`.
+- The refusal of a value DeckyLS cannot write back names its TOML type (`table`, `datetime`), not Python's.

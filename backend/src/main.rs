@@ -14,125 +14,109 @@ mod games;
 mod install;
 mod service;
 mod status;
-mod text;
 
 use std::path::PathBuf;
 use std::rc::Rc;
 
 use dk::json;
 use dk::plugin::{Plugin, info};
-use dk::rpc::{Boundary, Methods, Ready, ok};
-use serde_json::Value;
+use dk::rpc::{Boundary, Ready, TypedMethods};
 
 use service::Lsfg;
 
+/// `method` as a method of the panel: every call gets its own handle on `lsfg`. The types are those `method` works with.
+fn on<A, F, Fut>(lsfg: &Rc<Lsfg>, method: F) -> impl Fn(A) -> Fut + use<A, F, Fut>
+where
+    F: Fn(Rc<Lsfg>, A) -> Fut,
+{
+    let lsfg = lsfg.clone();
+    move |args| method(lsfg.clone(), args)
+}
+
 fn plugin(lsfg: Rc<Lsfg>, ready: Ready) -> Plugin {
     let rpc = Boundary::new(Some(ready.clone())).log_fails(true);
-    let opt = |name: &'static str, default: Value| (name, default);
-    let (a, n, g) = (
-        opt("appid", json!(0)),
-        opt("name", json!("")),
-        opt("game_name", json!("")),
-    );
-    let (s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11) = (
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg.clone(),
-        lsfg,
-    );
+    let (boot, end) = (lsfg.clone(), lsfg.clone());
     Plugin::new()
         .rpc(
             &rpc,
             "get_state",
             &[],
-            &[a.clone(), n.clone()],
-            move |[appid, name]| {
-                let s = s1.clone();
-                async move { Ok(ok(Some(s.state(&appid, &name).await?))) }
-            },
+            &[("appid", json!(0)), ("name", json!(""))],
+            on(&lsfg, |s, shown| async move { s.get_state(shown).await }),
         )
         .rpc(
             &rpc,
             "set_profile",
             &["ids", "name", "settings"],
-            &[a.clone(), g.clone()],
-            move |[ids, name, settings, appid, game]| {
-                let s = s2.clone();
-                async move { s.set_profile(&ids, &name, &settings, &appid, &game).await }
-            },
+            &[("appid", json!(0)), ("game_name", json!(""))],
+            on(&lsfg, |s, (ids, name, settings, appid, game)| async move {
+                s.set_profile(ids, name, settings, (appid, game)).await
+            }),
         )
         .rpc(
             &rpc,
             "set_fp16",
             &["allowed"],
-            &[a.clone(), g.clone()],
-            move |[allowed, appid, game]| {
-                let s = s3.clone();
-                async move { s.set_fp16(&allowed, &appid, &game).await }
-            },
+            &[("appid", json!(0)), ("game_name", json!(""))],
+            on(&lsfg, |s, (allowed, appid, game)| async move {
+                s.set_fp16(allowed, (appid, game)).await
+            }),
         )
         .rpc(
             &rpc,
             "remove_profile",
             &["ids"],
-            &[a.clone(), g],
-            move |[ids, appid, game]| {
-                let s = s4.clone();
-                async move { s.remove_profile(&ids, &appid, &game).await }
-            },
+            &[("appid", json!(0)), ("game_name", json!(""))],
+            on(&lsfg, |s, (ids, appid, game)| async move {
+                s.remove_profile(ids, (appid, game)).await
+            }),
         )
         .rpc(
             &rpc,
             "reset_config",
             &[],
-            &[a.clone(), n.clone()],
-            move |[appid, name]| {
-                let s = s5.clone();
-                async move { s.reset_config(&appid, &name).await }
-            },
+            &[("appid", json!(0)), ("name", json!(""))],
+            on(&lsfg, |s, shown| async move { s.reset_config(shown).await }),
         )
         .rpc(
             &rpc,
             "install_lsfg",
             &[],
-            &[a.clone(), n.clone()],
-            move |[appid, name]| {
-                let s = s6.clone();
-                async move { s.install_lsfg(&appid, &name).await }
-            },
+            &[("appid", json!(0)), ("name", json!(""))],
+            on(&lsfg, |s, shown| async move { s.install_lsfg(shown).await }),
         )
-        .rpc(&rpc, "remove_lsfg", &[], &[a, n], move |[appid, name]| {
-            let s = s7.clone();
-            async move { s.remove_lsfg(&appid, &name).await }
-        })
-        .rpc(&rpc, "check_for_updates", &[], &[], move |[]| {
-            let s = s8.clone();
-            async move { Ok(s.updates.check(true).await) }
-        })
+        .rpc(
+            &rpc,
+            "remove_lsfg",
+            &[],
+            &[("appid", json!(0)), ("name", json!(""))],
+            on(&lsfg, |s, shown| async move { s.remove_lsfg(shown).await }),
+        )
+        .rpc(
+            &rpc,
+            "check_for_updates",
+            &[],
+            &[],
+            on(
+                &lsfg,
+                |s, ()| async move { Ok(s.updates.check(true).await) },
+            ),
+        )
         .rpc(
             &rpc,
             "perform_update",
             &["expected_version"],
             &[],
-            move |[expected]| {
-                let s = s9.clone();
-                let expected = expected.as_str().unwrap_or_default().to_owned();
-                async move { Ok(s.updates.download(&expected).await) }
-            },
+            on(&lsfg, |s, (expected,): (String,)| async move {
+                Ok(s.updates.download(&expected).await)
+            }),
         )
         .on_main(move || async move {
-            s10.start();
+            boot.start();
             ready.set(); // even after a failure: the calls then answer with an error instead of hanging
         })
         // Nothing else runs in the background; close() never waits for the network.
-        .on_unload(move || async move { s11.updates.close() })
+        .on_unload(move || async move { end.updates.close() })
         // Decky runs this on every plugin update too (uninstall + install), so lsfg-vk stays; "Remove lsfg-vk"
         // in the panel is the full cleanup.
         .on_uninstall(|| async { info!("uninstall/update: leaving lsfg-vk installed") })

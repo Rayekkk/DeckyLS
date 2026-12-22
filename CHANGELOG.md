@@ -2,6 +2,17 @@
 
 All notable changes to DeckyLS, newest first.
 
+## [Unreleased]
+
+### 🔧 Changed
+
+- **Panel:** the message of an unexpected error no longer names an internal error type.
+
+### 🐛 Fixed
+
+- **Games:** a setting with a wrong kind of value in lsfg-vk's config file shows lsfg-vk's default instead, so the game's
+  settings can be changed in the panel again.
+
 ## [2.0.0] - 2026-12-15
 
 ### 🔧 Changed

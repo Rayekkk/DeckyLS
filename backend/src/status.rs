@@ -11,7 +11,8 @@ use std::sync::LazyLock;
 use std::time::{Duration, SystemTime};
 
 use regex::Regex;
-use serde_json::{Value, json};
+use serde::Serialize;
+use serde_json::Value;
 
 const LS_DIR: &str = "Lossless Scaling";
 /// Only the "lsfg-vk" beta branch of Lossless Scaling has it.
@@ -27,8 +28,15 @@ static USING: LazyLock<Regex> = LazyLock::new(|| {
 static RIVALS: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)lsfg|mako").expect("a valid pattern"));
 
-/// `{"installed": bool, "dll": path or ""}`: installed without the DLL means the wrong Steam branch.
-pub fn lossless_scaling(home: &Path) -> Value {
+/// Where Lossless Scaling is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct LosslessScaling {
+    pub installed: bool,
+    /// Its DLL for lsfg-vk; "" while installed means the wrong Steam branch.
+    pub dll: String,
+}
+
+pub fn lossless_scaling(home: &Path) -> LosslessScaling {
     let mut installed = false;
     for library in dk::steam::libraries(&dk::steam::root(home)) {
         let folder = library.join("steamapps").join("common").join(LS_DIR);
@@ -36,11 +44,17 @@ pub fn lossless_scaling(home: &Path) -> Value {
             installed = true;
             let dll = folder.join(LS_DLL);
             if dll.is_file() {
-                return json!({"installed": true, "dll": dll.to_string_lossy()});
+                return LosslessScaling {
+                    installed,
+                    dll: dll.to_string_lossy().into_owned(),
+                };
             }
         }
     }
-    json!({"installed": installed, "dll": ""})
+    LosslessScaling {
+        installed,
+        dll: String::new(),
+    }
 }
 
 /// Steam's reaper for a game.
@@ -52,7 +66,7 @@ pub struct Running {
     pub started: f64,
 }
 
-/// Steam's reaper for the game whose `AppId=` argument is `key` (`str(appid)`), or `None`.
+/// Steam's reaper for the game whose `AppId=` argument is `key`, or `None`.
 pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
     let key = format!("AppId={key}");
     let mut pids: Vec<PathBuf> = std::fs::read_dir(proc)
@@ -66,7 +80,6 @@ pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
         })
         .map(|e| e.path())
         .collect();
-    // glob.glob lists the folder in its own order; /proc's is by pid
     pids.sort_by_key(|p| {
         p.file_name()
             .and_then(|n| n.to_str())
@@ -168,11 +181,22 @@ pub async fn journal_since(since: f64) -> Option<Vec<String>> {
     )
 }
 
-/// (profile name, how it was identified) from the latest "Using profile" line.
-pub fn attached_profile(lines: &[String]) -> Option<(String, String)> {
+/// The profile lsfg-vk joined a game with.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Attached {
+    pub profile: String,
+    /// How lsfg-vk identified the game.
+    pub via: String,
+}
+
+/// What the latest "Using profile" line says.
+pub fn attached_profile(lines: &[String]) -> Option<Attached> {
     lines.iter().rev().find_map(|line| {
         let found = USING.captures(line)?;
-        Some((found[1].to_owned(), found[2].to_owned()))
+        Some(Attached {
+            profile: found[1].to_owned(),
+            via: found[2].to_owned(),
+        })
     })
 }
 
@@ -241,6 +265,7 @@ impl Rivals {
 mod tests {
     use proptest::collection::vec;
     use proptest::prelude::*;
+    use serde_json::json;
 
     use super::*;
     use crate::service::tests::TempDir;
@@ -248,10 +273,7 @@ mod tests {
     #[test]
     fn lossless_scaling_without_its_dll_is_the_wrong_branch() {
         let home = TempDir::new();
-        assert_eq!(
-            lossless_scaling(&home.0),
-            json!({"installed": false, "dll": ""})
-        );
+        assert_eq!(lossless_scaling(&home.0), LosslessScaling::default());
         let folder = dk::steam::root(&home.0)
             .join("steamapps")
             .join("common")
@@ -259,12 +281,15 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         assert_eq!(
             lossless_scaling(&home.0),
-            json!({"installed": true, "dll": ""})
+            LosslessScaling {
+                installed: true,
+                dll: String::new()
+            }
         );
         std::fs::write(folder.join("lsfg-vk.dll"), "").unwrap();
         assert_eq!(
-            lossless_scaling(&home.0)["dll"],
-            folder.join("lsfg-vk.dll").to_string_lossy().as_ref()
+            lossless_scaling(&home.0).dll,
+            folder.join("lsfg-vk.dll").to_string_lossy()
         );
     }
 
@@ -334,7 +359,10 @@ mod tests {
         ];
         assert_eq!(
             attached_profile(&lines),
-            Some(("B' (x)".into(), "game.exe".into()))
+            Some(Attached {
+                profile: "B' (x)".into(),
+                via: "game.exe".into()
+            })
         );
         assert_eq!(attached_profile(&[]), None);
     }
@@ -460,7 +488,7 @@ mod tests {
                 format!("(lsfg-vk) [INFO]: Using profile with name '{name}' (identified via {via})")
             };
             let lines = [vec![line("old", "1")], before, vec![line(&name, &via)], after].concat();
-            prop_assert_eq!(attached_profile(&lines), Some((name, via)));
+            prop_assert_eq!(attached_profile(&lines), Some(Attached { profile: name, via }));
         }
     }
 

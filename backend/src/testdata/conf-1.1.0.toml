@@ -1,0 +1,32 @@
+version = 2
+
+[global]
+log_level = "debug"
+allow_fp16 = false
+dll = "/mnt/games/Lossless.dll"
+
+[[profile]]
+name = "Hand made"
+active_in = ["Game.exe", "620"]
+multiplier = 10
+flow_scale = 1
+gpu = "0000:c4:00.0"
+pacing = "none"
+
+[[profile]]
+name = "Hades \"II\""
+active_in = "1145350"
+multiplier = 3
+flow_scale = 0.75
+performance_mode = true
+override_present_mode = true
+preserve_swapchain_image_count = false
+
+[[profile]]
+name = "Zażółć"
+active_in = ["2147483649", "My Game.exe"]
+multiplier = 1
+flow_scale = 1.0
+performance_mode = true
+override_present_mode = true
+preserve_swapchain_image_count = false

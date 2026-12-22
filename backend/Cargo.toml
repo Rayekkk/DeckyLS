@@ -20,6 +20,7 @@ publish = false
 deckykit = { git = "https://github.com/Rayekkk/DeckyKit-RS", branch = "next", version = "=0.5.0", features = ["steam", "update"] }
 lzma-rust2 = { version = "0.16", default-features = false, features = ["std", "xz"] }
 regex = { version = "1", default-features = false, features = ["std", "unicode"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tar = { version = "0.4", default-features = false }
 tokio = { version = "1", default-features = false, features = ["rt", "sync", "time"] }

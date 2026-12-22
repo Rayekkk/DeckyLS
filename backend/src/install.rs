@@ -16,6 +16,7 @@ use dk::fs::{
     Content, Json, Status, WriteOptions, load_json, remove_json, write_atomic, write_json,
 };
 use dk::{Error, json};
+use serde::Serialize;
 use serde_json::Value;
 
 pub const LSFG_VERSION: &str = "2.0.0";
@@ -54,8 +55,8 @@ const MAX_DOWNLOAD: usize = 16 * 1024 * 1024;
 const MAX_UNPACKED: u64 = 256 * 1024 * 1024;
 const TOP_DIRS: &[&str] = &["bin", "lib", "share"];
 const HEALTHY: &str = "did not find any issues";
-/// Python's class for the refusals of this module (`lsfg_install.InstallError`).
-pub const INSTALL_ERROR: &str = "InstallError";
+/// The error for a download or archive that is not installed; its text is for the panel.
+pub const INSTALL_ERROR: &str = "Install";
 
 fn install_error(message: impl Into<String>) -> Error {
     Error::new(INSTALL_ERROR, message)
@@ -70,10 +71,10 @@ pub async fn download() -> Result<Vec<u8>, Error> {
     dk::net::get(URL, Some(SHA256), &options)
         .await
         .map_err(|e| match e.kind {
-            "TooLarge" => install_error(
+            dk::net::TOO_LARGE => install_error(
                 "The lsfg-vk download is larger than expected; nothing was installed.",
             ),
-            "Mismatch" => install_error(
+            dk::net::MISMATCH => install_error(
                 "The lsfg-vk download does not match the expected release; nothing was installed.",
             ),
             _ => install_error(format!(
@@ -82,7 +83,7 @@ pub async fn download() -> Result<Vec<u8>, Error> {
         })
 }
 
-/// `posixpath.normpath`.
+/// The path without the parts that lead nowhere: `./a//b/../c` is `a/c`. A `..` that climbs out stays in front.
 fn normpath(path: &str) -> String {
     if path.is_empty() {
         return ".".into();
@@ -135,7 +136,7 @@ fn members(archive: &[u8]) -> Result<Vec<(String, Vec<u8>, u32)>, Error> {
         let mut entry = entry.map_err(|e| unreadable(&e))?;
         let raw = String::from_utf8_lossy(&entry.path_bytes()).into_owned();
         let kind = entry.header().entry_type();
-        // tarfile names a folder without its trailing slashes
+        // a refusal names a folder without its trailing slashes
         let raw = if kind.is_dir() {
             raw.trim_end_matches('/').to_owned()
         } else {
@@ -193,7 +194,7 @@ pub fn plan(archive: &[u8], prefix: &Path) -> Result<Vec<Planned>, Error> {
 pub fn install(files: &[Planned]) -> Result<Vec<PathBuf>, Error> {
     for (dest, content, mode) in files {
         let mode = match mode & 0o755 {
-            0 => 0o644, // dk_fs: `mode or 0o644`
+            0 => 0o644, // the archive says nothing
             mode => mode,
         };
         let options = WriteOptions {
@@ -315,7 +316,7 @@ fn executable(path: &Path) -> bool {
     path.exists()
 }
 
-/// `shutil.which(name)`: the first file on PATH this user may run, as `os.path.join(folder, name)` names it.
+/// The first file called `name` on PATH that this user may run.
 fn which(name: &str) -> Option<String> {
     let path = std::env::var("PATH").unwrap_or_else(|_| "/bin:/usr/bin".into());
     path.split(':').find_map(|dir| {
@@ -338,11 +339,27 @@ pub fn find_cli(home: &Path) -> String {
     which("lsfg-vk-cli").unwrap_or_default()
 }
 
-/// lsfg-vk's own verdict on the installation (null when lsfg-vk is not installed).
-pub async fn healthcheck(cli: &str) -> Value {
+/// lsfg-vk's own verdict on the installation.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Verdict {
+    pub ok: bool,
+    pub text: String,
+    /// The version of the installed layer, "" when lsfg-vk did not say.
+    pub version: String,
+}
+
+/// Asks lsfg-vk about the installation; `None` when it is not installed.
+pub async fn healthcheck(cli: &str) -> Option<Verdict> {
     if cli.is_empty() {
-        return Value::Null;
+        return None;
     }
+    let failed = |text: String| {
+        Some(Verdict {
+            ok: false,
+            text,
+            version: String::new(),
+        })
+    };
     let output = dk::process::run(
         &[cli, "healthcheck"],
         Duration::from_secs(20),
@@ -352,18 +369,10 @@ pub async fn healthcheck(cli: &str) -> Value {
     let output = match output {
         Ok(output) => output,
         // its text has the program's full path, with the user's name in it
-        Err(e) if e.name() == "TimeoutExpired" => {
-            let text = "lsfg-vk-cli did not answer within 20 s.";
-            return json!({"ok": false, "text": text, "version": ""});
+        Err(e) if e.name() == dk::process::TIMED_OUT => {
+            return failed("lsfg-vk-cli did not answer within 20 s.".into());
         }
-        Err(e) => {
-            let reason = match e.errno() {
-                Some(_) => e.shown(),
-                None => e.name().to_owned(),
-            };
-            let text = format!("lsfg-vk-cli could not run: {reason}");
-            return json!({"ok": false, "text": text, "version": ""});
-        }
+        Err(e) => return failed(format!("lsfg-vk-cli could not run: {}", e.shown())),
     };
     let text = output.stdout_text() + &output.stderr_text();
     let text = text.trim();
@@ -373,8 +382,11 @@ pub async fn healthcheck(cli: &str) -> Value {
             version = rest.trim();
         }
     }
-    let ok = output.returncode == 0 && text.contains(HEALTHY);
-    json!({"ok": ok, "text": text, "version": version})
+    Some(Verdict {
+        ok: output.returncode == 0 && text.contains(HEALTHY),
+        text: text.to_owned(),
+        version: version.to_owned(),
+    })
 }
 
 #[cfg(test)]
@@ -413,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn paths_are_normalised_like_posixpath() {
+    fn paths_are_normalised() {
         assert_eq!(normpath("./bin/x"), "bin/x");
         assert_eq!(normpath("bin//../lib/./y/"), "lib/y");
         assert_eq!(normpath("../x"), "../x");
@@ -481,25 +493,19 @@ mod tests {
                 .enable_all()
                 .build()
                 .unwrap();
-            rt.block_on(healthcheck(cli.to_str().unwrap()))
+            rt.block_on(healthcheck(cli.to_str().unwrap())).unwrap()
         };
         let version = "echo 'Installed lsfg-vk-layer version: 2.0.0'";
         let good = check(&format!("#!/bin/sh\n{version}\necho 'We {HEALTHY}.'\n"));
-        assert_eq!(
-            (&good["ok"], &good["version"]),
-            (&true.into(), &"2.0.0".into())
-        );
+        assert_eq!((good.ok, good.version.as_str()), (true, "2.0.0"));
         let failed = check(&format!("#!/bin/sh\necho '{HEALTHY}'\nexit 1\n"));
-        assert_eq!(failed["ok"], false);
+        assert!(!failed.ok);
         let problem = check("#!/bin/sh\necho 'Layer missing' >&2\n");
         assert_eq!(
-            (&problem["ok"], &problem["text"]),
-            (&false.into(), &"Layer missing".into())
+            (problem.ok, problem.text.as_str()),
+            (false, "Layer missing")
         );
-        let text = check("#!/no/such/shell\n")["text"]
-            .as_str()
-            .unwrap()
-            .to_owned();
+        let text = check("#!/no/such/shell\n").text;
         assert!(text.starts_with("lsfg-vk-cli could not run: "), "{text}");
         assert!(!text.contains(&*dir.0.to_string_lossy()), "{text}");
     }
@@ -566,7 +572,7 @@ mod tests {
         );
         manifest.clear().unwrap();
         assert!(!path.exists());
-        std::fs::write(&path, r#"{"version": 1, "files": []}"#).unwrap();
+        std::fs::write(&path, r#"{"version": "2.0.0", "files": ["/a", 1]}"#).unwrap();
         let damaged = Manifest::open(path);
         assert!(
             damaged

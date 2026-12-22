@@ -119,10 +119,7 @@ fn a_failed_save_says_so_though_another_change_succeeds_before_its_answer() {
     let (_dir, lsfg, _plugin) = parts();
     let change = |apply: fn(&mut toml::Table)| {
         let lsfg = lsfg.clone();
-        async move {
-            let (appid, name) = (json!(0), json!(""));
-            lsfg.change(apply, String::new(), &appid, &name).await
-        }
+        async move { lsfg.change(apply, String::new(), &(0, String::new())).await }
     };
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -146,7 +143,10 @@ fn a_failed_save_says_so_though_another_change_succeeds_before_its_answer() {
 fn a_kill_at_any_step_leaves_a_whole_config_and_no_temp_files_after_a_restart() {
     let save = |lsfg: &Lsfg, multiplier: i64| {
         let mut data = config::load(&lsfg.config_path).unwrap();
-        let settings = vec![("multiplier".to_owned(), toml::Value::Integer(multiplier))];
+        let settings = Settings {
+            multiplier,
+            ..Settings::default()
+        };
         config::set_profile(&mut data, "Game", &["10".to_owned()], settings);
         config::save(&lsfg.config_path, &mut data)
     };
@@ -292,40 +292,55 @@ fn settings_json(multiplier: Value, flow: Value) -> Value {
 }
 
 #[test]
-fn settings_are_checked_and_flow_rounded_like_python() {
-    let clean = settings(&settings_json(json!(3), json!(0.755))).unwrap();
-    assert_eq!(clean[1], ("flow_scale".into(), toml::Value::Float(0.76)));
-    assert_eq!(
-        settings(&settings_json(json!(3), json!(0.125 + 0.5))).unwrap()[1].1,
-        toml::Value::Float(0.62)
-    );
-    assert_eq!(
-        settings(&settings_json(json!(1), json!(1))).unwrap()[1].1,
-        toml::Value::Float(1.0)
-    );
-    assert!(settings(&settings_json(json!(9), json!(1))).is_none());
-    assert!(settings(&settings_json(json!(2.0), json!(1))).is_none());
-    assert!(settings(&settings_json(json!(true), json!(1))).is_none());
-    assert!(settings(&settings_json(json!(2), json!(0.2))).is_none());
+fn settings_are_checked_and_flow_rounded_to_two_decimals() {
+    let with = |multiplier, flow_scale| {
+        checked(Settings {
+            multiplier,
+            flow_scale,
+            ..Settings::default()
+        })
+    };
+    // ties to even on the exact binary value, as DeckyLS 1.x rounded
+    for (flow, rounded) in [(0.755, 0.76), (0.625, 0.62), (0.335, 0.34), (1.0, 1.0)] {
+        assert_eq!(with(3, flow).unwrap().flow_scale, rounded);
+    }
+    assert_eq!(with(9, 0.2), Err(TOO_MANY));
+    for (multiplier, flow) in [(0, 1.0), (-1, 1.0), (2, 0.2), (2, 1.1), (2, f64::NAN)] {
+        assert_eq!(with(multiplier, flow), Err(INVALID));
+    }
+    let ids = |list: &[&str]| valid_ids(&list.iter().map(|i| (*i).to_owned()).collect::<Vec<_>>());
+    assert!(ids(&["1", "a.exe"]));
+    assert!(ids(&["é".repeat(128).as_str()]));
+    assert!(ids(&["1"; 8]));
+    assert!(!ids(&[]));
+    assert!(!ids(&[""]));
+    assert!(!ids(&["é".repeat(129).as_str()]));
+    assert!(!ids(&["1"; 9]));
+}
+
+/// The panel's code never sends these; the config file stays as it is.
+#[test]
+fn arguments_of_a_wrong_type_change_nothing() {
+    let (dir, plugin) = set_up();
     let mut extra = settings_json(json!(2), json!(1));
     extra["x"] = json!(1);
-    assert!(settings(&extra).is_none());
-    let mut other = settings_json(json!(2), json!(1));
-    other.as_object_mut().unwrap().remove("performance_mode");
-    assert!(settings(&other).is_none());
-    other["x"] = json!(true);
-    assert!(settings(&other).is_none());
-    assert_eq!(
-        valid_ids(&json!(["1", "a.exe"])),
-        Some(vec!["1".into(), "a.exe".into()])
-    );
-    assert_eq!(valid_ids(&json!([])), None);
-    assert_eq!(valid_ids(&json!([""])), None);
-    assert_eq!(valid_ids(&json!([1])), None);
-    assert_eq!(running_game(&json!(true)), Some("True".into()));
-    assert_eq!(running_game(&json!(5.0)), None);
-    assert_eq!(running_game(&json!(0)), None);
-    assert_eq!(running_game(&json!(-1)), None);
+    let mut missing = settings_json(json!(2), json!(1));
+    missing.as_object_mut().unwrap().remove("performance_mode");
+    let set = |settings: Value| ("set_profile", vec![json!(["10"]), json!("G"), settings]);
+    for (method, args) in [
+        set(extra),
+        set(missing),
+        set(settings_json(json!(2.0), json!(1))),
+        set(settings_json(json!(true), json!(1))),
+        ("set_profile", vec![]),
+        ("set_fp16", vec![json!("no")]),
+        ("remove_profile", vec![json!("10")]),
+        ("get_state", vec![json!(5.0)]),
+    ] {
+        let answer = plugin.call(method, args).unwrap();
+        assert_eq!(answer, json!({"ok": false, "error": dk::rpc::UNEXPECTED}));
+    }
+    assert_eq!(files_in(&dir.join("home")), vec![]);
 }
 
 #[test]
@@ -363,7 +378,7 @@ fn the_panels_calls_change_conf_toml() {
     ];
     let refused = plugin.call("set_profile", many).unwrap();
     assert_eq!(refused["error"], TOO_MANY);
-    let refused = plugin.call("set_fp16", vec![json!("no")]).unwrap();
+    let refused = plugin.call("remove_profile", vec![json!([])]).unwrap();
     assert_eq!(
         (refused["ok"].clone(), refused["error"].clone()),
         (json!(false), json!(INVALID))
@@ -397,8 +412,6 @@ fn the_panels_calls_change_conf_toml() {
     );
     let answer = plugin.call("remove_lsfg", vec![]).unwrap();
     assert_eq!(answer["ok"], true);
-    let wrong = plugin.call("set_profile", vec![]).unwrap();
-    assert_eq!(wrong["error"], dk::rpc::UNEXPECTED);
 }
 
 #[test]
@@ -413,7 +426,7 @@ fn a_profile_without_an_installed_game_is_listed_too() {
     )
     .unwrap();
     let state = plugin
-        .call("get_state", vec![json!(77), json!(["a"])])
+        .call("get_state", vec![json!(77), json!("A game")])
         .unwrap()["state"]
         .clone();
     assert_eq!(
@@ -422,12 +435,12 @@ fn a_profile_without_an_installed_game_is_listed_too() {
             {"appid": 0, "name": "77", "ids": ["77", "x.exe"], "settings": {"multiplier": 4, "flow_scale": 1.0,
              "performance_mode": false, "override_present_mode": true, "preserve_swapchain_image_count": false,
              "name": "", "ids": ["77", "x.exe"]}},
-            {"appid": 0, "name": "5", "ids": ["78"], "settings": {"multiplier": 2, "flow_scale": 1.0,
+            {"appid": 0, "name": "78", "ids": ["78"], "settings": {"multiplier": 2, "flow_scale": 1.0,
              "performance_mode": false, "override_present_mode": true, "preserve_swapchain_image_count": false,
-             "name": 5, "ids": ["78"]}},
+             "name": "", "ids": ["78"]}},
         ])
     );
-    assert_eq!(state["game"]["name"], "['a']");
+    assert_eq!(state["game"]["name"], "A game");
     assert_eq!(state["game"]["attached"], Value::Null);
 }
 
@@ -534,9 +547,12 @@ fn what_the_journal_said_is_kept_for_that_game_session() {
     std::fs::write(process.join("stat"), stat).unwrap();
     let boot = now().trunc() - 90.0; // recent, or the PC's whole journal would be read
     std::fs::write(dir.join("proc/stat"), format!("btime {boot}\n")).unwrap();
-    let joined = Some(("G".to_owned(), "Steam App ID".to_owned()));
+    let joined = Some(status::Attached {
+        profile: "G".to_owned(),
+        via: "Steam App ID".to_owned(),
+    });
     // what a state shows as joined, and whether it looked in the journal, for what was remembered before
-    let state = |appid: &str, attached: &Option<(String, String)>, ago: u64| {
+    let state = |appid: &str, attached: &Option<status::Attached>, ago: u64| {
         let checked = Instant::now()
             .checked_sub(Duration::from_secs(ago))
             .unwrap();
