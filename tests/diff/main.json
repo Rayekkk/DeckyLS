@@ -35,36 +35,6 @@
    ]
   },
   {
-   "call": "get_state",
-   "args": [
-    true,
-    [
-     "odd",
-     {
-      "x": 1.5
-     }
-    ]
-   ]
-  },
-  {
-   "call": "get_state",
-   "args": [
-    5.0,
-    null
-   ]
-  },
-  {
-   "call": "get_state",
-   "args": [
-    1,
-    "a",
-    3
-   ]
-  },
-  {
-   "call": "set_profile"
-  },
-  {
    "call": "set_profile",
    "args": [
     [
@@ -80,22 +50,6 @@
     },
     10,
     "Game Ten"
-   ]
-  },
-  {
-   "call": "set_profile",
-   "args": [
-    [
-     "20"
-    ],
-    5,
-    {
-     "multiplier": 3,
-     "flow_scale": 0.5,
-     "performance_mode": false,
-     "override_present_mode": true,
-     "preserve_swapchain_image_count": false
-    }
    ]
   },
   {
@@ -125,39 +79,6 @@
      "performance_mode": false,
      "override_present_mode": true,
      "preserve_swapchain_image_count": false
-    }
-   ]
-  },
-  {
-   "call": "set_profile",
-   "args": [
-    [
-     "10"
-    ],
-    "",
-    {
-     "multiplier": 2.0,
-     "flow_scale": 1.0,
-     "performance_mode": false,
-     "override_present_mode": true,
-     "preserve_swapchain_image_count": false
-    }
-   ]
-  },
-  {
-   "call": "set_profile",
-   "args": [
-    [
-     "10"
-    ],
-    "",
-    {
-     "multiplier": 3,
-     "flow_scale": 0.5,
-     "performance_mode": false,
-     "override_present_mode": true,
-     "preserve_swapchain_image_count": false,
-     "extra": 1
     }
    ]
   },
@@ -198,21 +119,9 @@
   {
    "call": "set_fp16",
    "args": [
-    "no"
-   ]
-  },
-  {
-   "call": "set_fp16",
-   "args": [
     false,
     10,
     "Game Ten"
-   ]
-  },
-  {
-   "call": "remove_profile",
-   "args": [
-    "999"
    ]
   },
   {
@@ -278,15 +187,6 @@
    "call": "perform_update",
    "args": [
     "0.0.1"
-   ]
-  },
-  {
-   "call": "perform_update"
-  },
-  {
-   "call": "check_for_updates",
-   "args": [
-    1
    ]
   },
   {

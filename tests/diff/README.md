@@ -9,7 +9,8 @@ git archive 1.1.0 | tar -x -C /tmp/deckyls-1.1.0   # the version in plugin.json 
 python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /tmp/deckyls-1.1.0 --rust bin/backend-x86_64
 ```
 
-- `main`: every method, default and extra arguments, wrong types, a user's conf.toml with other keys, parallel reads.
+- `main`: every method, with and without the optional arguments, refused ids and settings, a user's conf.toml with
+  other keys, parallel reads. Arguments of a wrong type or number are in the Rust tests: the answers differ on purpose.
 - `files`: an lsfg-vk 1 conf.toml and its reset, a list of installed files where one cannot be removed.
 - `damaged`: a conf.toml that is not TOML (the parser's own text differs and is left out) and a damaged list of
   installed files.
@@ -35,10 +36,18 @@ Differences on purpose:
 - The journal is read on from the last read while lsfg-vk has not joined the game; 1.1.0 read it from the game's start.
 - A lost list of installed files is written again when lsfg-vk's programs are those of the pinned release; 1.1.0 took
   them for someone else's.
-- A call with arguments of a wrong type, which the panel never sends, gets `Unexpected error. Details are in the Decky
-  log.` without a state. 1.1.0 refused some of them with the state and took others (`true` or `5.0` as an App ID).
-- A key of a profile with a value of a wrong type shows as lsfg-vk's default, and a name that is no text as no name; 1.1.0
-  sent the value as it was, and then refused changes of that game.
-- `allow_fp16` counts as off only when it is `false`; 1.1.0 also took `0` and an empty value for off.
+- A call with arguments of a wrong type or a wrong number of them gets `Unexpected error. Details are in the Decky log.`
+  without a state. 1.1.0 refused some wrong types with the state and took others (`true` or `5.0` as an App ID); its
+  answer to a wrong number, as to every unexpected error, also named the Python exception (`TypeError`).
+- A setting in a profile shows as lsfg-vk reads it (`3.0` as 3, `1` as on), and one of a kind lsfg-vk refuses (`3.5`,
+  `"3"`) as its default; so does a `flow_scale` of `nan` or `inf`. 1.1.0 sent the value as it was, and as the panel
+  sends every setting back with a change of one, it refused each change that left a value such as `1` for a switch or
+  `3.5` in place.
+- A profile's name that is no text shows as no name; 1.1.0 showed it as Python writes it.
+- `allow_fp16` counts as off when it is `false` or `0`, as for lsfg-vk; 1.1.0 also took empty values lsfg-vk refuses
+  (`""`, `0.0`) for off.
+- A list of installed files without a valid version stays in use, with an empty version; 1.1.0 went back to the
+  `.last-good` copy, or had no list when there was none.
 - A very small or large number is written as `1e-5`, not `1e-05`.
-- The refusal of a value DeckyLS cannot write back names its TOML type (`table`, `datetime`), not Python's.
+- The refusal of a value DeckyLS cannot write back names its TOML type (`table`, `datetime`), not Python's, and that of
+  a conf.toml with another version shows the version as TOML (`"1"`, `{ major = 1 }`), not as Python writes it.
