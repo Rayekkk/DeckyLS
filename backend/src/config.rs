@@ -146,20 +146,23 @@ pub fn load(path: &Path) -> Result<Table, Error> {
 
 /// The content of conf.toml, checked as [`load`] checks it.
 fn read(bytes: &[u8]) -> Result<Table, Error> {
-    let text =
-        std::str::from_utf8(bytes).map_err(|e| unreadable(&dk::json::utf8_message(bytes, &e)))?;
+    let text = std::str::from_utf8(bytes).map_err(|e| {
+        let before = &bytes[..e.valid_up_to()];
+        let line = before.iter().filter(|b| **b == b'\n').count() + 1;
+        unreadable(&format!("it is not plain UTF-8 text, see line {line}"))
+    })?;
     let mut data = parse(text).map_err(|e| unreadable(&e))?;
     let version = data.get("version");
     let current = matches!(version, Some(Value::Integer(VERSION)))
         || matches!(version, Some(Value::Float(f)) if *f == VERSION as f64);
     if !current {
         let shown = match version {
-            None => "None".to_owned(),
-            Some(v) => value(v).unwrap_or_else(|_| v.to_string()),
+            None => "it gives no version".to_owned(),
+            Some(v) => format!("version = {}", value(v).unwrap_or_else(|_| v.to_string())),
         };
         return Err(config_error(format!(
-            "{SHOWN} is not an lsfg-vk 2 configuration (version = {shown}), for example one left by an older \
-             plugin. {RESET_HINT}"
+            "{SHOWN} is not an lsfg-vk 2 configuration ({shown}), for example one left by an older plugin. \
+             {RESET_HINT}"
         )));
     }
     data.entry("global")
@@ -707,11 +710,10 @@ mod tests {
              an older plugin. Press Reset config file to start a new one; the old file is kept next to it."
         );
         std::fs::write(&path, "x = 'a'\n").unwrap();
-        assert!(
-            load(&path)
-                .unwrap_err()
-                .message()
-                .contains("(version = None)")
+        assert_eq!(
+            load(&path).unwrap_err().message(),
+            "~/.config/lsfg-vk/conf.toml is not an lsfg-vk 2 configuration (it gives no version), for example one \
+             left by an older plugin. Press Reset config file to start a new one; the old file is kept next to it."
         );
         std::fs::write(&path, "version = '2'\n").unwrap();
         assert!(
@@ -735,9 +737,10 @@ mod tests {
         std::fs::write(&path, b"version = 2\n\xff").unwrap();
         assert_eq!(
             load(&path).unwrap_err().message(),
-            "~/.config/lsfg-vk/conf.toml cannot be read ('utf-8' codec can't decode byte 0xff in position 12: \
-             invalid start byte). Press Reset config file to start a new one; the old file is kept next to it."
+            "~/.config/lsfg-vk/conf.toml cannot be read (it is not plain UTF-8 text, see line 2). Press Reset \
+             config file to start a new one; the old file is kept next to it."
         );
+        assert_eq!(std::fs::read(&path).unwrap(), b"version = 2\n\xff");
         std::fs::write(&path, "version = 2\nprofile = 3\n").unwrap();
         assert!(
             load(&path)

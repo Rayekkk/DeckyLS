@@ -51,3 +51,5 @@ Differences on purpose:
 - A very small or large number is written as `1e-5`, not `1e-05`.
 - The refusal of a value DeckyLS cannot write back names its TOML type (`table`, `datetime`), not Python's, and that of
   a conf.toml with another version shows the version as TOML (`"1"`, `{ major = 1 }`), not as Python writes it.
+- A conf.toml without a version is refused with `(it gives no version)`, not `(version = None)`, and one that is not
+  UTF-8 with `(it is not plain UTF-8 text, see line 2)`, not with the text of Python's `UnicodeDecodeError`.

@@ -7,6 +7,7 @@ All notable changes to DeckyLS, newest first.
 ### 🔧 Changed
 
 - **Panel:** the message of an unexpected error no longer names an internal error type.
+- **Panel:** when lsfg-vk's config file gives no version or is not plain text, the message says so in plain words.
 
 ### 🐛 Fixed
 
