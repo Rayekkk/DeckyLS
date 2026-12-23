@@ -988,9 +988,20 @@ fn lsfg_vk_is_not_installed_under_a_game_that_has_it_loaded() {
     assert!(refused(&dir, &lsfg));
     assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
     assert!(refused(&dir, &lsfg));
+    // in Proton's container the removed file has lost its name
+    let nameless = "ecb47000-ecbcf000 r-xp 00007000 103:08 23453130       / (deleted)\n";
+    put_process(&dir, 5, 8, "game.exe\0", 900, nameless);
+    assert!(refused(&dir, &lsfg));
     // over: gamescope, which loads every layer, does not count
     std::fs::remove_dir_all(dir.join("proc/5")).unwrap();
     put_process(&dir, 6, 1, "gamescope\0", 900, LAYER);
+    assert!(!refused(&dir, &lsfg));
+
+    // what else a game keeps of deleted files is not the layer
+    let (dir, lsfg, _plugin) = installed("2.0.0", BEFORE);
+    let other = "ecb40000-ecb47000 r--p 00000000 103:08 23453130       / (deleted)\n\
+                 7f000000-7f001000 r-xp 00000000 00:01 2050       /memfd:wine-mapping (deleted)\n";
+    put_process(&dir, 7, 1, REAPER, 900, other);
     assert!(!refused(&dir, &lsfg));
 
     // a game on its way may still load the old one

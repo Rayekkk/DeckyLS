@@ -117,8 +117,16 @@ pub enum InGames {
     Yes,
 }
 
+/// Whether a line of `maps` is lsfg-vk's layer, or code that may be it: a file mounted into Proton's container shows as
+/// just "/ (deleted)" once it is removed.
+fn may_be_layer(line: &str) -> bool {
+    let fields: Vec<&str> = line.split_whitespace().collect();
+    line.contains("liblsfg-vk-layer")
+        || matches!(fields[..], [_, perms, _, _, _, "/", "(deleted)"] if perms.contains('x'))
+}
+
 /// Looks at what Steam's reapers started only: gamescope loads every Vulkan layer too. A layer whose file was removed or
-/// replaced since is still listed in `maps`.
+/// replaced since still counts, as the game goes on with it.
 pub fn in_games(proc: &Path, since: f64) -> InGames {
     let pids = processes(proc);
     let parent = |pid: &PathBuf| Some(proc.join(stat_field(pid, 1)?));
@@ -139,7 +147,7 @@ pub fn in_games(proc: &Path, since: f64) -> InGames {
             continue;
         };
         let loaded = match std::fs::read(pid.join("maps")) {
-            Ok(maps) if String::from_utf8_lossy(&maps).contains("liblsfg-vk-layer") => InGames::Yes,
+            Ok(maps) if String::from_utf8_lossy(&maps).lines().any(may_be_layer) => InGames::Yes,
             Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => InGames::Maybe,
             _ if started(game, proc) > since => InGames::Maybe,
             _ => InGames::No,
