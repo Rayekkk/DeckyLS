@@ -1523,6 +1523,33 @@ fn a_dll_that_loses_lsfg_4_puts_the_game_on_3_1_until_it_is_back() {
     }
 }
 
+/// Lossless Scaling on an SD card that is out, or not mounted yet when the plugin starts: nobody looks again when it is
+/// back, so the game keeps its model.
+#[test]
+fn a_dll_out_of_reach_changes_no_model() {
+    let (dir, lsfg, plugin) = installed("2.1.0", "version = 2\n");
+    let card = dir.join("Lossless Scaling");
+    let dll = card.join("lsfg-vk.dll").to_string_lossy().into_owned();
+    std::fs::create_dir(&card).unwrap();
+    std::fs::write(&dll, shaders::tests::dll(1..=163)).unwrap();
+    let conf = format!("version = 2\n[global]\ndll = '{dll}'\n");
+    std::fs::write(conf_of(&dir), conf).unwrap();
+    set_image(&plugin, "lsfg-4.0", "off");
+    let before = text_of(&dir);
+    assert!(before.contains("model = \"default\"\n"));
+    std::fs::rename(&card, dir.join("out")).unwrap();
+    lsfg.start();
+    assert_eq!(text_of(&dir), before);
+    let state = shown(&plugin);
+    assert_eq!(state["lsfg4"], false);
+    assert_eq!(state["game"]["settings"]["model"], "lsfg-4.0");
+    assert_eq!(text_of(&dir), before);
+    // a forced 4.0 may freeze the game when the card is back with other files
+    std::fs::write(conf_of(&dir), before.replace("default", "lsfg-4.0")).unwrap();
+    lsfg.start();
+    assert!(text_of(&dir).contains("model = \"lsfg-3.1\"\n"));
+}
+
 /// The DLL conf.toml names is the one lsfg-vk uses, whatever Steam has. A forced 4.0 of the user's own is as dangerous.
 #[test]
 fn the_dll_the_user_named_is_the_one_that_counts() {

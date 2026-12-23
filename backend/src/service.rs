@@ -374,10 +374,11 @@ impl Lsfg {
         })
     }
 
-    /// Whether the DLL lsfg-vk uses has LSFG 4.0: the one conf.toml names, else the one found (`dll`).
-    fn lsfg4(&self, data: &toml::Table, dll: &str) -> bool {
-        self.shaders
-            .lsfg4(Path::new(config::dll(data).unwrap_or(dll)))
+    /// Whether the DLL lsfg-vk uses has LSFG 4.0: the one conf.toml names, else the one found (`dll`). `None` when it is
+    /// not there, such as on an SD card that is out.
+    fn lsfg4(&self, data: &toml::Table, dll: &str) -> Option<bool> {
+        let dll = Path::new(config::dll(data).unwrap_or(dll));
+        dll.is_file().then(|| self.shaders.lsfg4(dll))
     }
 
     /// Make data, as read from conf.toml, one that `takes` can use, with `change` made in it, and save it when that
@@ -505,7 +506,8 @@ impl Lsfg {
             }
         };
         let new_keys = self.takes() == Some(Takes::NEW);
-        let lsfg4 = new_keys && data.as_ref().is_some_and(|d| self.lsfg4(d, &ls_status.dll));
+        let lsfg4 = data.as_ref().and_then(|d| self.lsfg4(d, &ls_status.dll));
+        let lsfg4 = new_keys && lsfg4 == Some(true);
         state["new_keys"] = json!(new_keys);
         state["lsfg4"] = json!(lsfg4);
         let own = data.as_ref().and_then(config::dll);
@@ -800,7 +802,7 @@ impl Lsfg {
         if self.takes() == Some(Takes::NEW) {
             config::name_model(&mut new, config::LSFG_4); // what it ran with, told from a profile made before 2.1
         }
-        self.save_parked(config::park(&mut new, Takes::BOTH, false))?;
+        self.save_parked(config::park(&mut new, Takes::BOTH, None))?;
         let in_games = status::in_games(&self.proc, now() - JOIN_TIME);
         if in_games == InGames::No && !same(&data, &new) {
             config::save(&self.config_path, &mut new)?;

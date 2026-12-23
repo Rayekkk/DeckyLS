@@ -457,16 +457,22 @@ pub fn drop_gone(data: &mut Table, parked: &mut Parked) {
 }
 
 /// Make data a file that these versions of lsfg-vk take and that freezes no game; returns what that took out.
-/// `lsfg4`: the DLL has LSFG 4.0.
-pub fn park(data: &mut Table, takes: Takes, lsfg4: bool) -> Parked {
+/// `lsfg4`: whether the DLL has LSFG 4.0, `None` when it is not there to look into. `default` stays then: nobody looks
+/// again when the card with it is back, and lsfg-vk itself takes 3.1 when the DLL has no 4.0.
+pub fn park(data: &mut Table, takes: Takes, lsfg4: Option<bool>) -> Parked {
     let mut parked = Parked::new();
     for (name, profile) in parked_keys(data) {
         let mut out = Table::new();
+        let unsafe_model = match model(profile).as_deref() {
+            Some("lsfg-4.0") => lsfg4 != Some(true),
+            Some(LSFG_4) => lsfg4 == Some(false),
+            _ => false,
+        };
         if takes.old {
             for key in NEW_KEYS {
                 out.extend(profile.remove(key).map(|value| (key.to_owned(), value)));
             }
-        } else if !lsfg4 && matches!(model(profile).as_deref(), Some("lsfg-4.0" | LSFG_4)) {
+        } else if unsafe_model {
             let wanted = profile.insert("model".into(), LSFG_3.into());
             out.extend(wanted.map(|value| ("model".to_owned(), value)));
         }
@@ -1033,7 +1039,7 @@ mod tests {
               [[profile]]\nname='G'\nactive_in='10'\nmodel='g'\n[[profile]]\nname='H'\nactive_in='10'\nmodel='h'\n",
         )
         .unwrap();
-        let parked = park(&mut data, Takes::BOTH, false);
+        let parked = park(&mut data, Takes::BOTH, None);
         // the names in parked.json, which the next start reads
         assert!(parked.keys().eq(["10", "10\n\n2", "A", "B"]));
         // "A" is gone and "G" has another name
