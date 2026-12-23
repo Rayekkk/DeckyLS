@@ -1034,7 +1034,31 @@ fn processes_that_are_each_others_parents_are_no_game() {
     assert_eq!(status::in_games(&dir.join("proc"), 0.0), InGames::No);
 }
 
-/// Removing 2.1 takes its keys out of conf.toml once, for whatever comes next, but not under a game that runs with it.
+/// Neither a reaper without an App ID nor a program that only has an argument like it is a game Steam started.
+#[test]
+fn only_what_steams_reaper_started_as_a_game_counts() {
+    let in_games = |argv: &str| {
+        let dir = TempDir::new();
+        put_process(&dir, 7, 1, argv, 900, LAYER);
+        status::in_games(&dir.join("proc"), now() - JOIN_TIME)
+    };
+    assert_eq!(in_games(REAPER), InGames::Yes);
+    assert_eq!(in_games("/s/reaper\0--\0/g/tool\0"), InGames::No);
+    assert_eq!(in_games("/g/game\0AppId=620\0"), InGames::No);
+}
+
+/// Not the same as one that may not be looked into: a process that ends meanwhile holds nothing back.
+#[test]
+fn a_process_that_ended_while_it_was_read_has_nothing_loaded() {
+    let dir = TempDir::new();
+    put_process(&dir, 7, 1, REAPER, 900, LAYER);
+    std::fs::remove_file(dir.join("proc/7/maps")).unwrap();
+    let found = status::in_games(&dir.join("proc"), now() - JOIN_TIME);
+    assert_eq!(found, InGames::No);
+}
+
+/// Removing 2.1 takes its keys out of conf.toml once, for whatever comes next, but not under a game that runs with it
+/// or may be about to load it.
 #[test]
 fn removing_lsfg_vk_leaves_the_file_of_a_running_game() {
     let start = || {
@@ -1044,12 +1068,15 @@ fn removing_lsfg_vk_leaves_the_file_of_a_running_game() {
         put_process(&dir, 7, 1, REAPER, 900, "");
         (dir, plugin)
     };
-    let (dir, plugin) = start();
-    let conf = text_of(&dir);
-    put_process(&dir, 8, 7, "game.exe\0", 900, LAYER);
-    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
-    shown(&plugin);
-    assert_eq!(text_of(&dir), conf);
+    for (pid, parent, argv, ago, maps) in [(8, 7, "game.exe\0", 900, LAYER), (7, 1, REAPER, 10, "")]
+    {
+        let (dir, plugin) = start();
+        let conf = text_of(&dir);
+        put_process(&dir, pid, parent, argv, ago, maps);
+        assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+        shown(&plugin);
+        assert_eq!(text_of(&dir), conf, "started {ago} s ago");
+    }
 
     let (dir, plugin) = start();
     let state = plugin
@@ -1254,6 +1281,13 @@ fn another_release_unpacked_over_deckylss_is_told_at_the_start() {
     restart(&lsfg);
     assert_eq!(lsfg.manifest(|m| m.version.clone()), "2.0.0");
     layers_take_the_file(&dir, "2.0.0 over 2.1.0");
+
+    // one damaged program is no other release: the list stays, and so do the settings
+    let (dir, lsfg, _plugin) = installed("2.1.0", conf);
+    std::fs::write(dir.join("home/.local").join(PROGRAMS[2]), "?").unwrap();
+    restart(&lsfg);
+    assert_eq!(lsfg.manifest(|m| m.version.clone()), "2.1.0");
+    assert_eq!(text_of(&dir), conf);
 }
 
 /// A profile that names no model runs with LSFG 4.0 on 2.1, and still does after 2.1 was removed and installed again.
@@ -1306,6 +1340,20 @@ fn a_game_removed_while_nothing_is_installed_starts_afresh() {
     );
     assert_eq!(plugin.call("set_profile", settings()).unwrap()["ok"], true);
     assert_eq!(hdr(), "off");
+}
+
+/// What 2.0.0 cannot take is only in parked.json, so it is read at every start, from its good copy when it is damaged.
+#[test]
+fn parked_settings_outlive_a_restart_and_a_damaged_file() {
+    let conf = "version = 2\n[[profile]]\nname = 'G'\nactive_in = '10'\n";
+    let (dir, lsfg, plugin) = installed("2.0.0", conf);
+    let hdr = || shown(&plugin)["game"]["settings"]["hdr"].clone();
+    assert_eq!(hdr(), "off");
+    let parked = r#"{"10": {"color_space": "hdr10", "transfer_function": "pq"}}"#;
+    std::fs::write(dir.join("settings/parked.json"), "[]").unwrap();
+    std::fs::write(dir.join("settings/parked.json.last-good"), parked).unwrap();
+    lsfg.start();
+    assert_eq!(hdr(), "hdr10");
 }
 
 /// A user who deletes conf.toml starts afresh.

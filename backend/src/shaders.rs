@@ -203,6 +203,41 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn both_headers_and_the_resource_folder_are_needed() {
+        let good = dll(LSFG4);
+        for (at, bytes, wanted) in [
+            (0, b"ZM", false),
+            (64, b"NE", false),
+            (88 + 108, &[2, 0], false), // the resources are the third data folder
+            (88 + 108, &[3, 0], true),
+        ] {
+            let mut data = good.clone();
+            put(&mut data, at, bytes);
+            assert_eq!(has(&data), wanted, "{at} {bytes:?}");
+        }
+    }
+
+    #[test]
+    fn a_32_bit_dll_has_its_data_folders_16_bytes_earlier() {
+        let mut data = dll(LSFG4);
+        put(&mut data, 88, &[0x0b, 0x01]);
+        put(&mut data, 88 + 92, &[16]);
+        put(&mut data, 88 + 96 + 16, &0x1000u32.to_le_bytes());
+        put(&mut data, 88 + 112 + 16, &[0; 4]); // where a 64-bit one has them
+        assert!(has(&data));
+    }
+
+    #[test]
+    fn the_resources_may_be_in_a_later_section() {
+        let mut data = dll(LSFG4);
+        let first = 88 + 240;
+        data.copy_within(first..first + 40, first + 40);
+        put(&mut data, first, &[0; 40]);
+        put(&mut data, 64 + 6, &[2]);
+        assert!(has(&data));
+    }
+
+    #[test]
     fn a_dll_cut_anywhere_has_no_lsfg_4() {
         let good = dll(LSFG4);
         for len in 0..good.len() {
@@ -217,6 +252,7 @@ pub(crate) mod tests {
         let numbers = ROOT + 24 + 16;
         for (at, offset) in [
             (ROOT + 20, HIGH),        // RT_RCDATA is the root again
+            (ROOT + 20, 24),          // the right place, but said to be data
             (numbers + 4, HIGH),      // 101 is the root again
             (numbers + 4, HIGH | 24), // 101 is the folder it is in
             (numbers + 4, 24),        // 101 is data at once

@@ -1020,6 +1020,28 @@ mod tests {
         assert_eq!(reset(&path).unwrap(), None);
     }
 
+    /// A game is known by its ids and only a profile without any by its name, so edits by hand lose or mix up nothing.
+    #[test]
+    fn what_was_parked_goes_back_to_its_profile_after_the_file_was_edited() {
+        let mut data = read(
+            b"version = 2\n[[profile]]\nname='A'\nmodel='a'\n[[profile]]\nname='B'\nmodel='b'\n\
+              [[profile]]\nname='G'\nactive_in='10'\nmodel='g'\n[[profile]]\nname='H'\nactive_in='10'\nmodel='h'\n",
+        )
+        .unwrap();
+        let parked = park(&mut data, Takes::BOTH, false);
+        // the names in parked.json, which the next start reads
+        assert!(parked.keys().eq(["10", "10\n\n2", "A", "B"]));
+        // "A" is gone and "G" has another name
+        data = read(
+            b"version = 2\n[[profile]]\nname='B'\n[[profile]]\nname='New'\nactive_in='10'\n\
+              [[profile]]\nname='H'\nactive_in='10'\n",
+        )
+        .unwrap();
+        unpark(&mut data, &parked);
+        let models: Vec<_> = all(&data).map(model).collect();
+        assert_eq!(models, ["b", "g", "h"].map(|m| Some(m.to_owned())));
+    }
+
     #[test]
     fn profiles_are_found_changed_and_removed_like_lsfg_vk_reads_them() {
         let mut data = read(
