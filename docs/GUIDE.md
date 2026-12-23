@@ -51,6 +51,8 @@ generation runs in the game.
 | Waiting for lsfg-vk to join the game | The game started less than a minute ago and lsfg-vk is not in it yet |
 | Restart the game to start frame generation | The game was started before it was turned on in the games list. If this stays after a restart, see [Troubleshooting](#troubleshooting) |
 | lsfg-vk is not installed | Press **Install lsfg-vk** at the top of the panel, then restart the game |
+| Some of lsfg-vk's files are missing | Another program deleted them. Close the game, press **Install lsfg-vk … again** in the **lsfg-vk** section and start the game |
+| Steam's log cannot be read | Frame generation may run or not: DeckyLS learns it from that log. It tries again while the panel is open |
 | Lossless Scaling's files for lsfg-vk are missing | Follow **Setup** at the top of the panel, then restart the game |
 | lsfg-vk uses the profile "…" for this game | Another profile matches the game first (for example one made by another tool); change that one under **Games** |
 | Off | Frame generation is off for this game; choose 2×, 3× or 4× to start it |
@@ -78,7 +80,7 @@ at 1920×1200, flow scale 100% and 35 W, in milliseconds:
 LSFG 4.0 comes with Lossless Scaling's **lsfg-vk** branch in Steam. When your files do not have it, the panel says so
 and **LSFG 4.0** cannot be chosen: update Lossless Scaling, or choose the branch again under **Lossless Scaling →
 Properties → Betas**. A game set to 4.0 whose files lose it, for example after a change of branch, runs on 3.1 until they
-are back; your choice is kept.
+are back and you open DeckyLS; your choice is kept.
 
 **HDR** is under **Compatibility options**. Use it only when a game with HDR turned on has problems with frame generation:
 choose the format the game sends, **scRGB** or **HDR10**, or try both, since lsfg-vk cannot tell on SteamOS. It changes only
@@ -119,8 +121,8 @@ the official store stay installed, but get no update offers while it is selected
 | "In Steam, open Lossless Scaling → Properties → Betas…" | Switch Lossless Scaling to the **lsfg-vk** branch and let Steam update it. **Open Lossless Scaling in the library** goes to its page |
 | Status still says restart after a restart | The game does not render through Vulkan (for example a native OpenGL game), or it is a Flatpak app, which is not supported. If an OpenGL game has a Windows version, try it with Proton |
 | "Also installed: …" | Another plugin manages lsfg-vk too (Decky LSFG-VK, MAKO). Keep only one; uninstall the other |
-| "lsfg-vk is already installed by something else" | DeckyLS uses that installation. Remove it with the tool that installed it if you want DeckyLS to manage lsfg-vk |
-| "…conf.toml cannot be read…" or "…is not an lsfg-vk 2 configuration…" | Press **Reset config file** under the message. DeckyLS starts a new file and keeps the old one next to it as `conf.toml.bak-deckyls`. Coming from Decky LSFG-VK, also remove `~/lsfg %command%` from your games' launch options |
+| "Installed by something else." in the **lsfg-vk** section | DeckyLS uses that installation. Remove it with the tool that installed it if you want DeckyLS to manage lsfg-vk |
+| "…conf.toml cannot be read…" or "…is not an lsfg-vk 2 configuration…" | Press **Reset config file** under the message. DeckyLS starts a new file and keeps the old one next to it as `conf.toml.bak-deckyls`, or with a number at the end (`.2`, `.3`) when there is an earlier copy; the highest number is the newest. Coming from Decky LSFG-VK, also remove `~/lsfg %command%` from your games' launch options |
 | "LSFG 4.0 is not in your Lossless Scaling files…" | Let Steam update Lossless Scaling on the **lsfg-vk** branch; see [Model and HDR](#model-and-hdr). The game runs on LSFG 3.1 until then. If your `conf.toml` has a `dll` line of your own, that file is the one that counts: replace it or remove the line |
 | Wrong colors, too dark or washed out, with frame generation in an HDR game | Try the formats under **Compatibility options → HDR**. In a game without HDR choose **Off** |
 | "Close the game first." | A running game still has the old lsfg-vk loaded, which cannot read the new settings. Close every game, then install or update lsfg-vk |
@@ -155,6 +157,10 @@ game settings stay as they are. When a release comes with a newer lsfg-vk, the *
 versions such as `2.1.0-pre.1` before their full release. Back on **Stable** you keep the installed version until a
 newer full release is out.
 
+**Check automatically**, on by default, looks for a new version when Decky starts and then once a day; turn it off and
+DeckyLS asks GitHub only when you press **Check for updates**. **Hide update banner** removes the green banner at the top
+of the panel; updates still show in **About** and in Decky's plugin list.
+
 **Going back to an older DeckyLS, such as 1.1.0:** close your games and press **Remove lsfg-vk** first, then install the older DeckyLS and let it install its
 own lsfg-vk. lsfg-vk 2.0.0 refuses the whole config file when it finds the model or HDR settings in it; **Remove
 lsfg-vk** takes them out and keeps them for the next time, but not while a game runs with lsfg-vk. Non-Steam games you change in
@@ -164,7 +170,8 @@ the older version start with the default model and without HDR after you update 
 
 Press **Remove lsfg-vk** (in the **lsfg-vk** section) and confirm first, then uninstall DeckyLS in Decky. Decky handles an update as
 uninstall plus install, so the plugin never removes lsfg-vk on its own. Your game settings stay in
-`~/.config/lsfg-vk/conf.toml`; delete that folder too for a full cleanup.
+`~/.config/lsfg-vk/conf.toml`, and each game's model and HDR in `parked.json` in DeckyLS's settings folder
+(`~/homebrew/settings/DeckyLS`), ready for the next install. Delete both folders too for a full cleanup.
 
 ## What was tested
 
@@ -231,7 +238,7 @@ model = "lsfg-3.1"
 
 `model` is `"default"` for LSFG 4.0: lsfg-vk then takes 4.0 when Lossless Scaling's `lsfg-vk.dll` has its shaders and
 3.1 when not. Forcing 4.0 without them freezes a game, so DeckyLS looks for them in the DLL first and writes
-`"lsfg-3.1"` while they are missing. HDR adds `color_space` and `transfer_function`: `"scrgb"` and `"linear"`, or `"hdr10"`
+`"lsfg-3.1"` when it has none. While the DLL is out of reach, such as on an SD card that is out, `"default"` stays. HDR adds `color_space` and `transfer_function`: `"scrgb"` and `"linear"`, or `"hdr10"`
 and `"pq"`. An lsfg-vk older than 2.1 refuses a file with any of these three keys, and 2.1 refuses `pacing = "none"`, so
 DeckyLS keeps what the installed version does not take in its own `parked.json` and puts it back when it can. The update
 to 2.1 gives every profile without a `model` the one it had until then, LSFG 3.1.

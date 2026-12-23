@@ -47,8 +47,8 @@ All notable changes to DeckyLS, newest first.
   restarts; lsfg-vk is asked again after a minute.
 - When DeckyLS's list of the lsfg-vk files it installed is lost or damaged, the list is made again, so lsfg-vk can
   still be updated and removed. Another version or build of lsfg-vk is still left alone.
-- While lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the whole log
-  since the game started.
+- When another program deletes files of lsfg-vk that DeckyLS installed, the panel says so and offers to install it
+  again, instead of still saying "Healthy".
 - A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
 - Changing a game set above 8× in another tool says to choose 2× to 8× first, instead of only that it was rejected.
 - A change that could not be saved says so even when another change succeeds at the same moment.
@@ -59,16 +59,15 @@ All notable changes to DeckyLS, newest first.
   refuses as its default, so the game's other settings can be changed in the panel again.
 - Frame generation works with Lossless Scaling on an SD card or in another Steam library, also when it is moved there
   after the games were set up.
-- The status of a game that is still starting says that lsfg-vk has yet to join it, instead of asking for a restart.
-- Two non-Steam games with executables of the same name no longer share their settings. Where they already do, turn
-  them off and on again.
-- Two games with the same title no longer take each other's settings while they run.
+- The status no longer asks for a restart while a game is still starting or when Steam's log cannot be read, and stays
+  On when the console's clock is corrected.
+- Two games with the same title, or non-Steam games with executables of the same name, no longer get each other's
+  settings. Where they already do, turn both off and on again in the games list.
 
 **Plugin**
 
 - A damaged Steam shortcuts file (for example one left full of zeros by a power cut) no longer stops the panel from
   loading; only the shortcuts in that file are left out.
-- Temporary files of a save cut short by a shutdown are removed at the next start.
 
 ## [1.1.0] - 2026-12-08
 
