@@ -17,7 +17,7 @@
 
 <table align="center">
 <tr>
-<td align="center" width="50%"><a href="docs/screenshots/panel.png"><img src="docs/screenshots/panel.png" alt="DeckyLS while Katana ZERO runs at 3×, with flow scale, performance mode and status" width="340"></a><br><a href="docs/GUIDE.md#the-running-game">The game you are playing</a></td>
+<td align="center" width="50%"><a href="docs/screenshots/panel.png"><img src="docs/screenshots/panel.png" alt="DeckyLS while Katana ZERO runs at 3×, with model, flow scale, performance mode and status" width="340"></a><br><a href="docs/GUIDE.md#the-running-game">The game you are playing</a></td>
 <td align="center" width="50%"><a href="docs/screenshots/games.png"><img src="docs/screenshots/games.png" alt="List of installed games with an On / Off switch for each" width="340"></a><br><a href="docs/GUIDE.md#games">All your games</a></td>
 </tr>
 </table>
@@ -40,8 +40,9 @@
 Everything is in one panel in the Quick Access Menu, and the settings live in lsfg-vk's own config file.
 
 **Safety:** nothing is installed when the lsfg-vk download does not match its pinned SHA-256, and no file lands outside
-`~/.local`. Profiles from other tools are written back unchanged, and your config file is copied to
-`conf.toml.bak-deckyls` before the first change. Uninstalling DeckyLS does not remove lsfg-vk: press **Remove lsfg-vk** first.
+`~/.local`. Profiles from other tools keep their settings, except where the installed lsfg-vk would refuse them, and your
+config file is copied to `conf.toml.bak-deckyls` before the first change. Uninstalling DeckyLS does not remove lsfg-vk:
+press **Remove lsfg-vk** first.
 
 ## Requirements
 

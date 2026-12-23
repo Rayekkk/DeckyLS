@@ -39,7 +39,7 @@ Flatpak apps (for example emulators from Flathub) are not supported yet.
 
 ### The running game
 
-<a href="screenshots/panel.png"><img src="screenshots/panel.png" alt="DeckyLS in the Quick Access Menu while Katana ZERO runs at 3× with the compatibility options open" width="360"></a>
+<a href="screenshots/panel.png"><img src="screenshots/panel.png" alt="DeckyLS in the Quick Access Menu while Katana ZERO runs at 3×, with model, flow scale, performance mode and status" width="360"></a>
 
 The game you are playing is at the top of the panel. Choose **2×**, **3×** or **4×** and adjust **Flow
 scale** and **Performance mode**; every change applies live. **Status** shows **On** when frame
@@ -216,8 +216,9 @@ DeckyLS 1.x) is shown and changed as that game's. A game turned **On** in the li
 off switch: lsfg-vk joins the game at its start but generates no frames until you choose 2× or more.
 **Off** in the list removes the game from its profile. lsfg-vk rejects a file without profiles, so
 when the last game goes, a placeholder profile that matches no game takes its place.
-Everything else in the file, including profiles from other tools, is written back unchanged and
-checked by reading the result back before it replaces the file. The path of Lossless Scaling's
+Everything else in the file, including profiles from other tools, is written back unchanged, apart from the keys
+the installed lsfg-vk would refuse and the missing `model` (see above). The result is checked by reading it back before it
+replaces the file. The path of Lossless Scaling's
 `lsfg-vk.dll` is added when it is installed outside Steam's main library, such as on an SD card, because
 lsfg-vk does not look there; DeckyLS does this by itself when it starts or the panel is open. Two games with one title get profiles with different names, because lsfg-vk
 tells them apart by name when the file changes. Comments are not kept, so your

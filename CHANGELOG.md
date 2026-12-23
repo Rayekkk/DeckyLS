@@ -18,8 +18,8 @@ All notable changes to DeckyLS, newest first.
 
 - Version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
   running; every game stays on LSFG 3.1 with its settings.
-- lsfg-vk is not installed while a game has it loaded, nor when its config file cannot be saved, and it is not removed
-  then either.
+- lsfg-vk is not installed while a game has it loaded. It is neither installed nor removed when its config file cannot
+  be saved.
 
 **Panel**
 

@@ -5,7 +5,8 @@
 //! lsfg-vk's ~/.config/lsfg-vk/conf.toml: read it, change one game's profile, write it back.
 //!
 //! lsfg-vk watches the file and reloads it in running games, so a write takes effect within a second.
-//! Profiles and keys DeckyLS does not manage are written back unchanged; comments are not (the parser drops them),
+//! Profiles and keys DeckyLS does not manage are written back unchanged, except what the installed lsfg-vk would refuse
+//! ([`park`]) and a missing model ([`name_model`]); comments are not (the parser drops them),
 //! so the user's own file is copied once to conf.toml.bak-deckyls before the first write. The file is written as
 //! DeckyLS 1.x wrote it (only a very small or large number may look different), and never in a form that reads back
 //! differently.

@@ -247,7 +247,7 @@ pub fn uninstall(files: &[String]) -> Vec<(String, String)> {
     failed
 }
 
-/// The release DeckyLS installs that is in prefix (~/.local) although no list says so: its version and the files
+/// The release of DeckyLS's own that is in prefix (~/.local), whatever the list says: its version and the files
 /// there, or None for any other lsfg-vk. One of its programs is enough, so a damaged installation is found too; its
 /// version is "" then, as for one cut short between two releases.
 pub fn find_release(
