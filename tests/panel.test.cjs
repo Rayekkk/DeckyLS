@@ -427,6 +427,7 @@ test('frontend panel', async () => {
     reset().props.onClick();
     assert.deepEqual([modals[0].props.strTitle, modals[0].props.strOKButtonText, modals[0].props.bDestructiveWarning],
       ['Reset the config file?', 'Reset', true]);
+    assert.match(modals[0].props.strDescription, /conf\.toml\.bak-deckyls, or with a number at the end/);
     assert.ok(!h.calls.some(c => c.name === 'reset_config'), 'nothing replaced before the answer');
     modals[0].props.onOK();
     await settle();

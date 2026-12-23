@@ -286,7 +286,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
               <Note tone="error">{state.config_error}</Note>
               <PanelSectionRow>
                 <ActionButton disabled={!!state.busy} onClick={() => confirmAction("Reset the config file?",
-                  "DeckyLS replaces ~/.config/lsfg-vk/conf.toml with a new lsfg-vk 2 file and keeps the old one next to it as conf.toml.bak-deckyls. Frame generation is then set up again per game in this menu.",
+                  "DeckyLS replaces ~/.config/lsfg-vk/conf.toml with a new lsfg-vk 2 file and keeps the old one next to it as conf.toml.bak-deckyls, or with a number at the end (.2, .3) when there is an earlier copy. Frame generation is then set up again per game in this menu.",
                   "Reset", () => run(resetConfig, "Started a new config file. The old one is kept next to it."),
                   { destructive: true })}>
                   Reset config file
