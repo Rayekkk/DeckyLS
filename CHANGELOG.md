@@ -51,9 +51,8 @@ All notable changes to DeckyLS, newest first.
   again, instead of still saying "Healthy".
 - A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
 - Changing a game set above 8× in another tool says to choose 2× to 8× first, instead of only that it was rejected.
-- A change that could not be saved says so even when another change succeeds at the same moment.
-- **Half precision (FP16)** goes back to where it was when its change failed; it used to stay where it was pressed until
-  the panel was opened again.
+- A change that could not be saved says so even when another one succeeds at the same moment, and **Half precision
+  (FP16)** then goes back to where it was.
 - A choice from a list or an answer to a question no longer closes **Compatibility options** and the games list.
 
 **Games**
