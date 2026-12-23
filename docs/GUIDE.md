@@ -185,6 +185,11 @@ nothing while the Quick Access Menu is closed, and **Update channel** was switch
 twice for about 20 s while Katana ZERO ran at 3×: the game went on at the same frame rate, and a change to 2× still
 reached it.
 
+On the same setup, Katana ZERO turned on in the games list started at 2×, and the steps for
+[a game that crashes at the start](#a-game-that-crashes-at-the-start) started it with its buffer count kept. Without
+Lossless Scaling's `lsfg-vk.dll` the game ran without frame generation and the status said why; with the same file named
+as `dll` in the config file, frame generation ran again.
+
 The config files DeckyLS writes for 192 combinations of the panel's settings, with every model, HDR format and switch,
 were checked with the `lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
 
