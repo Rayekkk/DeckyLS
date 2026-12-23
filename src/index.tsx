@@ -45,6 +45,7 @@ interface State {
   allow_fp16: boolean;
   new_keys: boolean;  // the installed lsfg-vk (2.1 or newer) has the model and HDR settings
   lsfg4: boolean;  // and Lossless Scaling's files have LSFG 4.0
+  own_dll: boolean;  // conf.toml names a DLL that exists, which lsfg-vk uses before Steam's
   games: Entry[];
   game: {
     appid: number; name: string; ids: string[]; running: boolean; starting?: boolean;  // lsfg-vk may still join
@@ -126,7 +127,7 @@ function status(state: State, game: NonNullable<State["game"]>): string {
   if (game.attached) return `lsfg-vk uses the profile "${game.attached.profile}" for this game.`;
   // only now: a game that has lsfg-vk loaded keeps it after Remove
   if (!state.lsfg) return "lsfg-vk is not installed. Install it above, then restart the game.";
-  if (!state.lossless_scaling.dll) return "Lossless Scaling's files for lsfg-vk are missing. Follow Setup above, then restart the game.";
+  if (!state.lossless_scaling.dll && !state.own_dll) return "Lossless Scaling's files for lsfg-vk are missing. Follow Setup above, then restart the game.";
   if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
   return "Restart the game to start frame generation: lsfg-vk joins a game when it starts. If this stays after a restart, lsfg-vk does not work in this game. OpenGL games and Flatpak apps are not supported.";
 }

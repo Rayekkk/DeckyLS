@@ -1539,8 +1539,13 @@ fn the_dll_the_user_named_is_the_one_that_counts() {
     assert_eq!(state["game"]["settings"]["model"], "lsfg-4.0");
     assert!(text_of(&dir).contains("model = \"lsfg-3.1\"\n"));
     std::fs::write(dir.join("mine.dll"), shaders::tests::dll(1..=163)).unwrap();
-    assert_eq!(shown(&plugin)["lsfg4"], true);
+    let state = shown(&plugin);
+    assert_eq!([&state["lsfg4"], &state["own_dll"]], [true, true]);
     assert!(text_of(&dir).contains("model = \"LSFG-4.0\"\n"));
+    std::fs::remove_file(dir.join("mine.dll")).unwrap();
+    assert_eq!(shown(&plugin)["own_dll"], false);
+    std::fs::write(conf_of(&dir), "version = 2\n").unwrap();
+    assert_eq!(shown(&plugin)["own_dll"], false);
 }
 
 /// An older DeckyLS puts 2.0.0 back, or the user takes lsfg-vk out first: the file has none of the new keys then, and

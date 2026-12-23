@@ -376,8 +376,8 @@ impl Lsfg {
 
     /// Whether the DLL lsfg-vk uses has LSFG 4.0: the one conf.toml names, else the one found (`dll`).
     fn lsfg4(&self, data: &toml::Table, dll: &str) -> bool {
-        let named = data["global"].get("dll").and_then(|v| v.as_str());
-        self.shaders.lsfg4(Path::new(named.unwrap_or(dll)))
+        self.shaders
+            .lsfg4(Path::new(config::dll(data).unwrap_or(dll)))
     }
 
     /// Make data, as read from conf.toml, one that `takes` can use, with `change` made in it, and save it when that
@@ -508,6 +508,8 @@ impl Lsfg {
         let lsfg4 = new_keys && data.as_ref().is_some_and(|d| self.lsfg4(d, &ls_status.dll));
         state["new_keys"] = json!(new_keys);
         state["lsfg4"] = json!(lsfg4);
+        let own = data.as_ref().and_then(config::dll);
+        state["own_dll"] = json!(own.is_some_and(|dll| Path::new(dll).is_file()));
         state["allow_fp16"] = json!(data.as_ref().is_none_or(config::allows_fp16));
         state["games"] = json!(library(
             &self.games.get(&self.home).await?,

@@ -30,7 +30,7 @@ function panel(runningApp, { keep = [], ui = {} } = {}) {
 const base = {
   version: '0.1.0', home: '/home/deck', pinned: '2.1.0', lsfg: { ok: true, text: '', version: '2.1.0' }, managed: true,
   managed_version: '2.1.0', busy: '', error: '', lossless_scaling: { installed: true, dll: '/ls/lsfg-vk.dll' },
-  rivals: [], config_error: '', allow_fp16: true, new_keys: true, lsfg4: true, games: [], game: null,
+  rivals: [], config_error: '', allow_fp16: true, new_keys: true, lsfg4: true, own_dll: false, games: [], game: null,
 };
 const Q = { override_present_mode: true, preserve_swapchain_image_count: false, model: 'lsfg-3.1', hdr: 'off' };
 const game = (settings = null, attached = null) => ({ ...base, game: {
@@ -542,6 +542,7 @@ test('frontend panel', async () => {
       [{ ...no, ...noFiles }, null, false, /^lsfg-vk is not installed\./],
       [noFiles, null, false, /^Lossless Scaling's files .* are missing\./],
       [noFiles, null, true, /^Lossless Scaling's files .* are missing\./],
+      [{ ...noFiles, own_dll: true }, null, false, /^Restart the game /], [{ ...noFiles, own_dll: true }, null, true, /^Waiting /],
       [{ ...no, ...noFiles }, joined, false, /^On: /],
     ]) {
       const running = game(on, attached);

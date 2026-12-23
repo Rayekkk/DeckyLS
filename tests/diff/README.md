@@ -29,8 +29,8 @@ Differences on purpose:
 - A `shortcuts.vdf` nested deeper than 32 maps (a zero-filled file after a power cut nests thousands deep) counts as
   damaged, so that user's shortcuts are left out and the other games still show. 1.1.0 raised RecursionError there and
   every panel call failed until the file was fixed.
-- lsfg-vk 2.1.0 is the pinned release (`pinned`). The state also has `new_keys` and `lsfg4`, a game's settings `model` and
-  `hdr`, and conf.toml has their keys and no `pacing = "none"` once 2.1.0 is installed.
+- lsfg-vk 2.1.0 is the pinned release (`pinned`). The state also has `new_keys`, `lsfg4` and `own_dll`, a game's settings
+  `model` and `hdr`, and conf.toml has their keys and no `pacing = "none"` once 2.1.0 is installed.
 - An app manifest without `installdir`, which Steam always writes, is not a game.
 - A health check of lsfg-vk that could not run, timed out or found a problem is repeated after a minute; 1.1.0 kept it
   until a restart.

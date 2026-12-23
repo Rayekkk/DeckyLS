@@ -561,6 +561,11 @@ pub fn set_global(data: &mut Table, key: &str, value: Value) {
     }
 }
 
+/// The DLL conf.toml names, which lsfg-vk uses before any other.
+pub fn dll(data: &Table) -> Option<&str> {
+    data["global"].get("dll").and_then(Value::as_str)
+}
+
 /// Name Lossless Scaling's DLL (`dll`, "" = not found) for an lsfg-vk that would not find it: one outside Steam's main
 /// library (`main`), the only one lsfg-vk looks in, or one that moved to another library since. Any other path in the
 /// file is the user's. Says whether it wrote one.
