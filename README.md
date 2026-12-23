@@ -50,7 +50,7 @@ press **Remove lsfg-vk** first.
 |---|---|
 | **Device** | A SteamOS handheld with an x86_64 processor (not ARM ones such as the Odin 3). Tested on the **Legion Go 2** |
 | **System** | SteamOS in Gaming Mode, tested on 3.9.5, 3.9.8 and 3.9.10 |
-| **Plugin loader** | [Decky Loader](https://decky.xyz) |
+| **Plugin loader** | The newest stable [Decky Loader](https://decky.xyz) |
 | **Lossless Scaling** | Bought and installed from [Steam](https://store.steampowered.com/app/993090/Lossless_Scaling/) |
 | **Games** | Games that use Vulkan, which includes Proton games. OpenGL games and Flatpak apps do not work |
 
