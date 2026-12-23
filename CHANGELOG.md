@@ -18,8 +18,8 @@ All notable changes to DeckyLS, newest first.
 
 - Version 2.1.0 is installed instead of 2.0.0. **Update lsfg-vk to 2.1.0** updates an earlier one when no game is
   running; every game stays on LSFG 3.1 with its settings.
-- lsfg-vk is not installed while a game has it loaded. It is neither installed nor removed when its config file cannot
-  be saved.
+- lsfg-vk is not installed while a game has it loaded, nor when its config file cannot be saved. It is not removed when a
+  disk error keeps that file from being saved.
 
 **Panel**
 
@@ -41,8 +41,6 @@ All notable changes to DeckyLS, newest first.
   restarts; lsfg-vk is asked again after a minute.
 - When DeckyLS's list of the lsfg-vk files it installed is lost or damaged, the list is made again, so lsfg-vk can
   still be updated and removed. Another version or build of lsfg-vk is still left alone.
-- When you unpacked another release of lsfg-vk over the one DeckyLS installed, the panel shows the right version after a
-  restart, and a newer one is not offered as an update.
 - While lsfg-vk has not joined a running game, only new lines of Steam's log are read every 10 s, not the whole log
   since the game started.
 - A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
