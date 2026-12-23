@@ -164,6 +164,11 @@ Version 2.0.0 was checked on the Legion Go 2 with SteamOS 3.9.8 and Decky Loader
 lsfg-vk also joined two test shortcuts by their App ID, a Windows program in Proton and a native Vulkan
 demo.
 
+It was checked again with SteamOS 3.9.10 and Decky Loader 4.0.0: the update from 1.1.0 and that of lsfg-vk from 2.0.0
+to 2.1.0, and Katana ZERO with the multiplier, the model and the HDR format changed while it ran. lsfg-vk was removed
+with and without a running game and installed again, which is refused until the game is closed. The panel asks for
+nothing while the Quick Access Menu is closed, and **Update channel** was switched to Beta and back.
+
 The config files DeckyLS writes for 192 combinations of the panel's settings, with every model, HDR format and switch,
 were checked with the `lsfg-vk-cli validate` of lsfg-vk 2.0.0 and 2.1.0.
 
@@ -171,8 +176,11 @@ lsfg-vk 2.1.0 was checked on the Legion Go 2: the update from 2.0.0, Katana ZERO
 between LSFG 3.1 and 4.0 while it ran, and Ori and the Will of the Wisps in HDR10 with both models, without errors. In
 Marvel's Spider-Man Remastered in HDR10 both models looked equally good to me, and all three HDR choices the same.
 
-Not tested yet: a game that uses scRGB, whole play
-sessions of non-Steam and native Linux games, Lossless Scaling on an SD card, and Linux systems other than SteamOS.
+Only simulated, in automated tests and in a sandbox on a PC: an install cut short at each of its steps, one without a
+network, and damaged or unreadable config files. There is no Beta release yet, so installing one was not tried.
+
+Not tested yet: a game that uses scRGB, whole play sessions of non-Steam and native Linux games, sleep while a game runs
+with frame generation, Lossless Scaling on an SD card, and Linux systems other than SteamOS.
 
 Nothing is installed when the lsfg-vk download does not match its pinned SHA-256. The backend's automated
 tests run on Linux and Windows, and the panel has its own tests. Since 2.0.0 the backend is a native
