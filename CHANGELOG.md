@@ -62,7 +62,8 @@ All notable changes to DeckyLS, newest first.
 - The status no longer asks for a restart while a game is still starting or when Steam's log cannot be read, and stays
   On when the console's clock is corrected.
 - Two games with the same title, or non-Steam games with executables of the same name, no longer get each other's
-  settings. Where they already do, turn both off and on again in the games list.
+  settings. Where games with one title already do, change any setting of each while it runs, then restart it. Where games
+  with one executable name do, turn both off and on again in the games list; this forgets their settings.
 
 **Plugin**
 
