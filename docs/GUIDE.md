@@ -18,7 +18,7 @@ for the running game and tells you whether frame generation really runs.
 | **One menu** | Frame generation **Off / 2× – 8×**, flow scale and performance mode for the game you are playing |
 | **Model and HDR** | LSFG 3.1 or LSFG 4.0, and scRGB or HDR10 for an HDR game that has problems |
 | **Compatibility options** | Folded away until a game needs them: **Force V-Sync**, **Keep the game's buffer count** and **HDR**, plus a global **Half precision (FP16)** switch |
-| **All your games** | Every installed game in alphabetical order, Steam and non-Steam, with an On / Off switch to prepare it before you start it |
+| **All your games** | Every installed game in alphabetical order, Steam and non-Steam, with an On / Off switch: a game you turn **On** starts at 2× |
 | **Live changes** | The multiplier, flow scale, model, performance mode and HDR reach the running game within a second |
 | **No launch options** | Your games' launch options stay untouched, so other launch-option tools keep working |
 | **Honest status** | Shows whether lsfg-vk joined the game and how it found it, lsfg-vk's own health check, a missing Lossless Scaling or the wrong Steam branch |
@@ -89,8 +89,9 @@ how the added frames are calculated, and most games look the same with every cho
 
 <a href="screenshots/games.png"><img src="screenshots/games.png" alt="Games, expanded: every installed game in alphabetical order with an On / Off switch" width="360"></a>
 
-Open **Show games** and turn a game **On**. lsfg-vk is then ready in it; frame generation itself stays at
-1× until you choose a multiplier.
+Open **Show games** and turn a game **On** before you start it. It then starts with frame generation at 2×, which you
+can change while it runs. Games that are already on keep their multiplier. One that says **Ready** was turned on in
+DeckyLS 1.1.0 or earlier, or set to **Off** in its menu: it generates no frames until you choose 2× or more.
 
 **Off** in the game's menu stops frame generation but keeps lsfg-vk ready, so turning it on again
 later works live. **Off** in the games list keeps lsfg-vk out of the game completely and forgets the
@@ -133,9 +134,9 @@ the official store stay installed, but get no update offers while it is selected
 
 A game's options are in the panel only while it runs. When it crashes with frame generation before you can reach them:
 
-1. Under **Games**, turn the game **Off** and **On** again. This forgets its settings, and it starts without frame generation.
-2. Start the game, open DeckyLS and turn on **Compatibility options → Keep the game's buffer count**.
-3. Restart the game and choose **2×**.
+1. Under **Games**, turn the game **Off**. This forgets its settings and keeps lsfg-vk out of it.
+2. Start the game, open DeckyLS and choose **2×**. Frame generation does not start yet.
+3. Turn on **Compatibility options → Keep the game's buffer count** and restart the game.
 
 ### Reporting a problem
 
@@ -235,8 +236,9 @@ every Steam library (internal drive and SD card) and the non-Steam shortcuts in 
 Steam classifies as tools (Proton, Steam Linux Runtime, redistributables, launcher services such as
 Ubisoft Connect Services) and Lossless Scaling itself are left out. Every game is matched by its App ID, non-Steam
 games too. A profile that names the game's executable (for example `"Game.exe"`, made by hand or by
-DeckyLS 1.x) is shown and changed as that game's. A game turned **On** in the list gets a profile with `multiplier = 1`, lsfg-vk's own
-off switch: lsfg-vk joins the game at its start but generates no frames until you choose 2× or more.
+DeckyLS 1.x) is shown and changed as that game's. A game turned **On** in the list gets a profile with `multiplier = 2`.
+**Off** in the game's menu writes `multiplier = 1`, lsfg-vk's own off switch: lsfg-vk joins the game at its start but
+generates no frames until you choose 2× or more.
 **Off** in the list removes the game from its profile. lsfg-vk rejects a file without profiles, so
 when the last game goes, a placeholder profile that matches no game takes its place.
 Everything else in the file, including profiles from other tools, is written back unchanged, apart from the keys

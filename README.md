@@ -105,7 +105,7 @@ Plugins from the official store stay installed, but get no update offers while t
 1. In Steam, open **Lossless Scaling → Properties → Betas** and choose **lsfg-vk**.
 2. Open DeckyLS and press **Install lsfg-vk 2.1.0**.
 3. Press **Show games** and turn your game **On**.
-4. Start the game, open DeckyLS again and choose **2×**, **3×** or **4×**.
+4. Start the game. It runs at 2×; to change that, open DeckyLS again and choose **3×**, **4×** or **Off**.
 5. Check that **Status** says **On**.
 
 Frame generation needs a steady base frame rate, so cap the game a little below what it reaches: for example 40 fps for 80 fps at 2×.

@@ -386,7 +386,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
           <PanelSectionRow>
             <ActionButton onClick={() => setShowGames(v => !v)}
               description={showGames ? "Off forgets the game's settings. To keep them, choose Off in this menu while the game runs."
-                : "Turn a game on before you start it; while it runs, choose its multiplier above."}>
+                : "A game you turn on starts at 2×. Turn it on before you start it; while it runs, choose its multiplier above."}>
               {showGames ? "Hide games" : `Show games (${others.filter(e => e.settings).length} on)`}
             </ActionButton>
           </PanelSectionRow>
@@ -396,8 +396,8 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
             return (
               <PanelSectionRow key={key}>
                 <ToggleField label={e.name || e.ids[0]} disabled={!installed || !!state.config_error} checked={!!s}
-                  description={s && s.multiplier > 1 ? `${s.multiplier}× frame generation` : s ? "Ready" : undefined}
-                  onChange={on => save({ name: e.name || e.ids[0], ids: e.ids }, on ? { ...DEFAULTS, multiplier: 1 } : null)} />
+                  description={s && s.multiplier > 1 ? `${s.multiplier}× frame generation` : s ? "Ready. Choose 2× or more in this menu while the game runs." : undefined}
+                  onChange={on => save({ name: e.name || e.ids[0], ids: e.ids }, on ? DEFAULTS : null)} />
               </PanelSectionRow>
             );
           })}

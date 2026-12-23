@@ -21,6 +21,9 @@ python3.14 ../DeckyKit-RS/tools/compare/diff.py tests/diff/main.json --python /t
 multiplier are left out (the last two differ on purpose, below). The running game and
 the journal (`/proc`, `journalctl`) are covered by the Rust tests and on the device.
 
+The panel is not compared. One of its calls differs on purpose: a game turned on in the games list is sent to `set_profile`
+with `multiplier` 2, not 1. Both backends save either.
+
 Differences on purpose:
 
 - A `shortcuts.vdf` nested deeper than 32 maps (a zero-filled file after a power cut nests thousands deep) counts as

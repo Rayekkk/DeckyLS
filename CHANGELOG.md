@@ -23,18 +23,20 @@ All notable changes to DeckyLS, newest first.
 
 **Panel**
 
+- A game you turn on in the games list starts with frame generation at 2×, instead of only being ready for it. Games that
+  are already on keep their multiplier.
 - When lsfg-vk's config file cannot be read, gives no version or is not plain text, the message says so in plain words.
 - The status of a game lsfg-vk has not joined says so when lsfg-vk or Lossless Scaling's files are missing, instead of
   asking for a restart. It also says what it means when a restart did not help, and that Flatpak apps are not supported.
-- New hints: turn a game on in the list before you start it, **Off** in that list forgets the game's settings, and remove
-  lsfg-vk before you uninstall DeckyLS.
+- New hints: turn a game on in the list before you start it, choose 2× for a game that is only ready, **Off** in that
+  list forgets the game's settings, and remove lsfg-vk before you uninstall DeckyLS.
 - The message of an unexpected error no longer names an internal error type.
 
 **Plugin**
 
 - The license is GPL-3.0-or-later with additional terms instead of BSD 3-Clause; older versions keep theirs.
 - The backend is a native program instead of Python. Settings, installed lsfg-vk files and every function in the panel
-  stay as they were.
+  are kept.
 - Offered for x86_64 devices only, the only ones lsfg-vk runs on.
 
 ### 🐛 Fixed

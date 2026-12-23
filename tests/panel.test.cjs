@@ -263,22 +263,25 @@ test('frontend panel', async () => {
     const expand = all(tree).find(n => n.type === 'ButtonItem' && String(n.props.children).startsWith('Show games'));
     assert.equal(expand.props.children, 'Show games (2 on)');
     assert.deepEqual(toggles(tree), [], 'collapsed by default');
-    assert.match(expand.props.description, /^Turn a game on before you start it/);
+    assert.match(expand.props.description, /^A game you turn on starts at 2×\./);
     expand.props.onClick();
     tree = h.render();
     assert.match(all(tree).find(n => n.props?.children === 'Hide games').props.description, /^Off forgets the game's settings\./);
     assert.deepEqual(toggles(tree), ['Ärger 9', 'Ärger 10', 'genshin', 'Hades', 'Shortcut'],
       'alphabetical, running game on top only, Steam tools (Ubisoft Connect Services) left out');
     assert.equal(find(tree, 'ToggleField', 'Hades').props.description, '3× frame generation');
-    assert.equal(find(tree, 'ToggleField', 'genshin').props.description, 'Ready');
+    assert.equal(find(tree, 'ToggleField', 'genshin').props.description, 'Ready. Choose 2× or more in this menu while the game runs.');
+    assert.equal(find(tree, 'ToggleField', 'genshin').props.checked, true, 'a game at 1×, such as one 1.1.0 turned on, stays so');
     assert.equal(find(tree, 'ToggleField', 'Shortcut').props.checked, false);
     find(tree, 'ToggleField', 'Shortcut').props.onChange(true);
     assert.equal(find(h.render(), 'ToggleField', 'Shortcut').props.checked, true, 'shown before the backend answers');
+    assert.equal(find(h.render(), 'ToggleField', 'Shortcut').props.description, '2× frame generation');
     find(h.render(), 'ToggleField', 'Hades').props.onChange(false);
     h.fire();
     await settle();
     assert.deepEqual(h.calls.find(c => c.name === 'set_profile').args,
-      [['2147483649', 'Game.exe'], 'Shortcut', { multiplier: 1, flow_scale: 1, performance_mode: true, ...Q }, 1809540, 'Nine Sols'], 'both switches saved, neither swallowed');
+      [['2147483649', 'Game.exe'], 'Shortcut', { multiplier: 2, flow_scale: 1, performance_mode: true, ...Q }, 1809540, 'Nine Sols'], 'both switches saved, neither swallowed');
+    assert.equal(h.calls.filter(c => c.name === 'set_profile').length, 1, 'games with settings are not written');
     assert.ok(!h.calls.some(c => c.name === 'remove_profile'), 'one change at a time, in the order they were made');
     h.respond('set_profile', listed);
     await settle();

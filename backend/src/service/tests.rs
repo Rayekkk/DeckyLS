@@ -888,6 +888,29 @@ fn restart(lsfg: &Lsfg) {
     lsfg.load_config("").unwrap();
 }
 
+/// A game 1.1.0 turned on in the list is at 1x: the update and another game turned on (now at 2x) leave it there.
+#[test]
+fn games_set_up_in_1_1_0_keep_their_multiplier() {
+    let conf = "version = 2\n\n[[profile]]\nname = 'Ready'\nactive_in = '10'\nmultiplier = 1\n\n\
+        [[profile]]\nname = 'Tuned'\nactive_in = '20'\nmultiplier = 3\n";
+    let (dir, lsfg, plugin) = installed("2.0.0", conf);
+    lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+    restart(&lsfg);
+    let new = settings_json(json!(2), json!(1.0));
+    let reply = plugin.call("set_profile", vec![json!(["30"]), json!("New"), new]);
+    assert_eq!(reply.unwrap()["ok"], true);
+    let data: toml::Table = toml::from_str(&text_of(&dir)).unwrap();
+    let multipliers: Vec<_> = config::all(&data)
+        .map(|p| {
+            (
+                p["name"].as_str().unwrap(),
+                p["multiplier"].as_integer().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(multipliers, [("Ready", 1), ("Tuned", 3), ("New", 2)]);
+}
+
 /// Every step of an update to 2.1.0 cut short (`fail`): no lsfg-vk is left with a file it refuses, and the settings are
 /// the same after a restart and after the update is done again.
 fn an_update_that_ends_at_any_step(fail: fn(usize)) {
