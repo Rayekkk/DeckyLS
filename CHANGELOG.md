@@ -26,6 +26,8 @@ All notable changes to DeckyLS, newest first.
 - When lsfg-vk's config file cannot be read, gives no version or is not plain text, the message says so in plain words.
 - The status of a game lsfg-vk has not joined says so when lsfg-vk or Lossless Scaling's files are missing, instead of
   asking for a restart. It also says what it means when a restart did not help, and that Flatpak apps are not supported.
+- New hints: turn a game on in the list before you start it, **Off** in that list forgets the game's settings, and remove
+  lsfg-vk before you uninstall DeckyLS.
 - The message of an unexpected error no longer names an internal error type.
 
 **Plugin**

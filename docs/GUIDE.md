@@ -23,7 +23,7 @@ for the running game and tells you whether frame generation really runs.
 | **No launch options** | Your games' launch options stay untouched, so other launch-option tools keep working |
 | **Honest status** | Shows whether lsfg-vk joined the game and how it found it, lsfg-vk's own health check, a missing Lossless Scaling or the wrong Steam branch |
 | **Conflict warning** | Names other installed plugins that also manage lsfg-vk |
-| **Your settings stay** | Profiles DeckyLS did not create are kept, and your config file is backed up before the first change |
+| **Your settings stay** | Profiles DeckyLS did not create are kept until you turn their game **Off** in the games list, and your config file is backed up before the first change |
 | **Clean removal** | **Remove lsfg-vk** deletes exactly the files DeckyLS installed |
 
 ### Requirements in detail
@@ -93,7 +93,8 @@ Open **Show games** and turn a game **On**. lsfg-vk is then ready in it; frame g
 1× until you choose a multiplier.
 
 **Off** in the game's menu stops frame generation but keeps lsfg-vk ready, so turning it on again
-later works live. **Off** in the games list keeps lsfg-vk out of the game completely.
+later works live. **Off** in the games list keeps lsfg-vk out of the game completely and forgets the
+game's settings: turned **On** again, it starts with the default ones.
 
 lsfg-vk joins a game when it starts. If you choose a multiplier for a game that is already running
 and was never turned on in the list, restart it once.

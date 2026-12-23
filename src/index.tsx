@@ -296,7 +296,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
       <PanelSection title={game ? game.name || `App ${game.appid}` : "Frame generation"}>
         {!game && (
           <PanelSectionRow>
-            <Field focusable label="No game running" description="Start a game, then open this menu to set up frame generation for it." />
+            <Field focusable label="No game running" description="Turn a game on under Games before you start it. While it runs, choose its settings here." />
           </PanelSectionRow>
         )}
         {game && (() => {
@@ -385,7 +385,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
         <PanelSection title="Games">
           <PanelSectionRow>
             <ActionButton onClick={() => setShowGames(v => !v)}
-              description={showGames ? undefined
+              description={showGames ? "Off forgets the game's settings. To keep them, choose Off in this menu while the game runs."
                 : "Turn a game on before you start it; while it runs, choose its multiplier above."}>
               {showGames ? "Hide games" : `Show games (${others.filter(e => e.settings).length} on)`}
             </ActionButton>
@@ -428,7 +428,9 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
         )}
         {state.managed && (
           <PanelSectionRow>
-            <ActionButton disabled={!!state.busy} onClick={() => confirmAction("Remove lsfg-vk?",
+            <ActionButton disabled={!!state.busy}
+              description="Do this before you uninstall DeckyLS, or frame generation stays on in your games."
+              onClick={() => confirmAction("Remove lsfg-vk?",
               "DeckyLS deletes the lsfg-vk files it installed, so frame generation stops until you install it again. Your game settings stay.",
               "Remove", () => run(removeLsfg, "lsfg-vk was removed. Your game settings stay."), { destructive: true })}>
               Remove lsfg-vk

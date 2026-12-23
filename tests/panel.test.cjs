@@ -263,8 +263,10 @@ test('frontend panel', async () => {
     const expand = all(tree).find(n => n.type === 'ButtonItem' && String(n.props.children).startsWith('Show games'));
     assert.equal(expand.props.children, 'Show games (2 on)');
     assert.deepEqual(toggles(tree), [], 'collapsed by default');
+    assert.match(expand.props.description, /^Turn a game on before you start it/);
     expand.props.onClick();
     tree = h.render();
+    assert.match(all(tree).find(n => n.props?.children === 'Hide games').props.description, /^Off forgets the game's settings\./);
     assert.deepEqual(toggles(tree), ['Ärger 9', 'Ärger 10', 'genshin', 'Hades', 'Shortcut'],
       'alphabetical, running game on top only, Steam tools (Ubisoft Connect Services) left out');
     assert.equal(find(tree, 'ToggleField', 'Hades').props.description, '3× frame generation');
@@ -294,7 +296,7 @@ test('frontend panel', async () => {
       games: [{ appid: 0, name: 'Genshin', ids: ['GenshinImpact.exe'], settings: null }] });
     await settle();
     let tree = h.render();
-    assert.ok(find(tree, 'Field', 'No game running'));
+    assert.match(find(tree, 'Field', 'No game running').props.description, /^Turn a game on under Games before you start it\./);
     all(tree).find(n => n.type === 'ButtonItem' && String(n.props.children).startsWith('Show games')).props.onClick();
     tree = h.render();
     assert.equal(find(tree, 'ToggleField', 'Genshin').props.disabled, true, 'nothing to change until lsfg-vk is installed');
@@ -382,7 +384,9 @@ test('frontend panel', async () => {
     await settle();
     const tree = h.render();
     assert.equal(find(tree, 'Field', 'Version 2.1.0').props.description, 'Healthy.', 'lsfg-vk stays on the main page');
-    all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Remove lsfg-vk').props.onClick();
+    const remove = all(tree).find(n => n.type === 'ButtonItem' && n.props.children === 'Remove lsfg-vk');
+    assert.match(remove.props.description, /before you uninstall DeckyLS/);
+    remove.props.onClick();
     assert.ok(!h.calls.some(c => c.name === 'remove_lsfg'), 'nothing removed before the answer');
     const [modal] = modals;
     assert.deepEqual([modal.type, modal.props.strTitle, modal.props.strOKButtonText, modal.props.strCancelButtonText,
