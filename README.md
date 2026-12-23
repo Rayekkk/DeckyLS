@@ -115,7 +115,7 @@ Frame generation needs a steady base frame rate, so cap the game a little below 
 | What you see | What to do |
 |---|---|
 | "In Steam, open Lossless Scaling → Properties → Betas…" | Switch Lossless Scaling to the **lsfg-vk** branch and let Steam update it |
-| "Restart the game to start frame generation" | Restart the game once. If it stays, the game does not use Vulkan |
+| "Restart the game to start frame generation" | Restart the game once. If it stays, lsfg-vk does not work in this game: it does not use Vulkan, or it is a Flatpak app |
 | "Also installed: …" | Another plugin manages lsfg-vk too. Keep only one |
 | The game crashes or freezes | Turn on **Compatibility options → Keep the game's buffer count** and restart the game |
 | "LSFG 4.0 is not in your Lossless Scaling files…" | Check that Lossless Scaling is on the **lsfg-vk** branch and let Steam update it |

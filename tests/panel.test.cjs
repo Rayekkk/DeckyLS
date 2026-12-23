@@ -526,6 +526,24 @@ test('frontend panel', async () => {
     assert.equal(find(tree, 'Field', 'Status').props.description, 'lsfg-vk uses the profile "Theirs" for this game.');
     assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined, 'the pinned version is installed');
 
+    // a restart is only asked for when it can help; a game that still has a removed lsfg-vk loaded stays On
+    const no = { lsfg: null }, noFiles = { lossless_scaling: { installed: true, dll: '' } };
+    const joined = { profile: 'Nine Sols', via: 'Steam App ID' };
+    for (const [missing, attached, starting, says] of [
+      [{}, null, false, /^Restart the game .*after a restart, .*OpenGL games and Flatpak apps are not supported\.$/],
+      [no, null, false, /^lsfg-vk is not installed\./], [no, null, true, /^lsfg-vk is not installed\./],
+      [{ ...no, ...noFiles }, null, false, /^lsfg-vk is not installed\./],
+      [noFiles, null, false, /^Lossless Scaling's files .* are missing\./],
+      [noFiles, null, true, /^Lossless Scaling's files .* are missing\./],
+      [{ ...no, ...noFiles }, joined, false, /^On: /],
+    ]) {
+      const running = game(on, attached);
+      ({ tree } = await shown({ ...running, ...missing, game: { ...running.game, starting } }));
+      assert.match(find(tree, 'Field', 'Status').props.description, says);
+    }
+    ({ tree } = await shown({ ...game({ ...on, multiplier: 1 }), ...no }));
+    assert.equal(find(tree, 'Field', 'Status').props.description, 'Off.');
+
     ({ tree } = await shown({ ...base, rivals: ['decky-lsfg-vk', 'MAKO'] }));
     assert.ok(all(tree).some(n => n.type?.name === 'Note' && /decky-lsfg-vk, MAKO.*only one/.test(text(n.props.children))));
 

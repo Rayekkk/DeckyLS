@@ -49,7 +49,9 @@ generation runs in the game.
 |---|---|
 | On: lsfg-vk is running in this game | Frame generation runs; the panel says how lsfg-vk recognised the game |
 | Waiting for lsfg-vk to join the game | The game started less than a minute ago and lsfg-vk is not in it yet |
-| Restart the game to start frame generation | The game was started before it was turned on in the games list |
+| Restart the game to start frame generation | The game was started before it was turned on in the games list. If this stays after a restart, see [Troubleshooting](#troubleshooting) |
+| lsfg-vk is not installed | Press **Install lsfg-vk** at the top of the panel, then restart the game |
+| Lossless Scaling's files for lsfg-vk are missing | Follow **Setup** at the top of the panel, then restart the game |
 | lsfg-vk uses the profile "…" for this game | Another profile matches the game first (for example one made by another tool); change that one under **Games** |
 | Off | Frame generation is off for this game; choose 2×, 3× or 4× to start it |
 
@@ -113,7 +115,7 @@ the official store stay installed, but get no update offers while it is selected
 |---|---|
 | "Install Lossless Scaling from Steam…" | Buy and install Lossless Scaling; lsfg-vk uses its files. **Open in the Steam Store** goes to its page |
 | "In Steam, open Lossless Scaling → Properties → Betas…" | Switch Lossless Scaling to the **lsfg-vk** branch and let Steam update it. **Open Lossless Scaling in the library** goes to its page |
-| Status still says restart after a restart | The game does not render through Vulkan (for example a native OpenGL game). If it has a Windows version, try it with Proton |
+| Status still says restart after a restart | The game does not render through Vulkan (for example a native OpenGL game), or it is a Flatpak app, which is not supported. If an OpenGL game has a Windows version, try it with Proton |
 | "Also installed: …" | Another plugin manages lsfg-vk too (Decky LSFG-VK, MAKO). Keep only one; uninstall the other |
 | "lsfg-vk is already installed by something else" | DeckyLS uses that installation. Remove it with the tool that installed it if you want DeckyLS to manage lsfg-vk |
 | "…conf.toml cannot be read…" or "…is not an lsfg-vk 2 configuration…" | Press **Reset config file** under the message. DeckyLS starts a new file and keeps the old one next to it as `conf.toml.bak-deckyls`. Coming from Decky LSFG-VK, also remove `~/lsfg %command%` from your games' launch options |

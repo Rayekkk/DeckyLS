@@ -119,13 +119,16 @@ const Note: FC<{ tone: "error" | "warning"; children: ReactNode }> = ({ tone, ch
   </PanelSectionRow>
 );
 
-function status(game: NonNullable<State["game"]>): string {
+function status(state: State, game: NonNullable<State["game"]>): string {
   const s = game.settings;
   if (!s || s.multiplier === 1) return "Off.";
   if (game.attached?.profile === s.name) return `On: lsfg-vk is running in this game (found by ${game.attached.via}).`;
   if (game.attached) return `lsfg-vk uses the profile "${game.attached.profile}" for this game.`;
+  // only now: a game that has lsfg-vk loaded keeps it after Remove
+  if (!state.lsfg) return "lsfg-vk is not installed. Install it above, then restart the game.";
+  if (!state.lossless_scaling.dll) return "Lossless Scaling's files for lsfg-vk are missing. Follow Setup above, then restart the game.";
   if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
-  return "Restart the game to start frame generation. lsfg-vk joins a game when it starts; OpenGL games are not supported.";
+  return "Restart the game to start frame generation: lsfg-vk joins a game when it starts. If this stays after a restart, lsfg-vk does not work in this game. OpenGL games and Flatpak apps are not supported.";
 }
 
 function modelHelp(s: Settings, lsfg4: boolean): string {
@@ -335,7 +338,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                 </>
               )}
               <PanelSectionRow>
-                <Field focusable label="Status" description={status(game)} />
+                <Field focusable label="Status" description={status(state, game)} />
               </PanelSectionRow>
               {saved && (
                 <PanelSectionRow>
