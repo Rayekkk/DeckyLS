@@ -28,7 +28,7 @@ function panel(runningApp, { keep = [], ui = {} } = {}) {
 }
 
 const base = {
-  version: '0.1.0', home: '/home/deck', pinned: '2.1.0', lsfg: { ok: true, text: '', version: '2.1.0' }, managed: true,
+  version: '0.1.0', home: '/home/deck', pinned: '2.1.0', lsfg: { ok: true, text: '', version: '2.1.0' }, managed: true, layer_gone: false,
   managed_version: '2.1.0', busy: '', error: '', lossless_scaling: { installed: true, dll: '/ls/lsfg-vk.dll' },
   rivals: [], config_error: '', allow_fp16: true, new_keys: true, lsfg4: true, own_dll: false, games: [], game: null,
 };
@@ -534,6 +534,7 @@ test('frontend panel', async () => {
     assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined, 'the pinned version is installed');
 
     // a restart is only asked for when it can help; a game that still has a removed lsfg-vk loaded stays On
+    const gone = { layer_gone: true };
     const no = { lsfg: null }, noFiles = { lossless_scaling: { installed: true, dll: '' } };
     const joined = { profile: 'Nine Sols', via: 'Steam App ID' };
     for (const [missing, attached, starting, says] of [
@@ -544,6 +545,8 @@ test('frontend panel', async () => {
       [noFiles, null, true, /^Lossless Scaling's files .* are missing\./],
       [{ ...noFiles, own_dll: true }, null, false, /^Restart the game /], [{ ...noFiles, own_dll: true }, null, true, /^Waiting /],
       [{ ...no, ...noFiles }, joined, false, /^On: /],
+      [gone, null, false, /^Some of lsfg-vk's files are missing\. Close the game, install lsfg-vk again below/],
+      [gone, joined, false, /^On: /],
     ]) {
       const running = game(on, attached);
       ({ tree } = await shown({ ...running, ...missing, game: { ...running.game, starting } }));
@@ -581,6 +584,22 @@ test('frontend panel', async () => {
     ({ tree } = await shown({ ...base, lsfg: { ok: true, text: '', version: '' } }));
     assert.ok(find(tree, 'Field', 'Version 2.1.0'));
     assert.equal(button(tree, 'Update lsfg-vk to 2.1.0'), undefined);
+
+    // the layer was deleted, though the health check still answers as before
+    const again = await shown({ ...base, layer_gone: true });
+    assert.equal(find(again.tree, 'Field', 'Version 2.1.0').props.description, 'Some of its files are missing.');
+    button(again.tree, 'Install lsfg-vk 2.1.0 again').props.onClick();
+    await settle();
+    assert.ok(again.h.calls.some(c => c.name === 'install_lsfg'));
+    ({ tree } = await shown({ ...game(on), layer_gone: true }));
+    assert.deepEqual([button(tree, 'Install lsfg-vk 2.1.0 again').props.disabled, button(tree, 'Install lsfg-vk 2.1.0 again').props.description],
+      [true, 'Close the game first.']);
+    ({ tree } = await shown({ ...base, managed_version: '2.0.0', layer_gone: true }));
+    assert.ok(button(tree, 'Update lsfg-vk to 2.1.0'), 'the update brings them back too');
+    assert.equal(button(tree, 'Install lsfg-vk 2.1.0 again'), undefined);
+    ({ tree } = await shown({ ...base, lsfg: null, layer_gone: true }));
+    assert.ok(button(tree, 'Install lsfg-vk 2.1.0'), 'under Setup, only once');
+    assert.equal(button(tree, 'Install lsfg-vk 2.1.0 again'), undefined);
 
     // nothing can be saved into a config file that cannot be used
     ({ tree } = await shown({ ...game(on), config_error: 'Unreadable.' }));

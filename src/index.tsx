@@ -37,6 +37,7 @@ interface State {
   lsfg: { ok: boolean; text: string; version: string } | null;
   managed: boolean;
   managed_version: string;
+  layer_gone: boolean;  // files of the lsfg-vk DeckyLS installed were deleted, so games cannot load it
   busy: string;
   error: string;
   lossless_scaling: { installed: boolean; dll: string };
@@ -127,6 +128,7 @@ function status(state: State, game: NonNullable<State["game"]>): string {
   if (game.attached) return `lsfg-vk uses the profile "${game.attached.profile}" for this game.`;
   // only now: a game that has lsfg-vk loaded keeps it after Remove
   if (!state.lsfg) return "lsfg-vk is not installed. Install it above, then restart the game.";
+  if (state.layer_gone) return "Some of lsfg-vk's files are missing. Close the game, install lsfg-vk again below, then start the game.";
   if (!state.lossless_scaling.dll && !state.own_dll) return "Lossless Scaling's files for lsfg-vk are missing. Follow Setup above, then restart the game.";
   if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
   return "Restart the game to start frame generation: lsfg-vk joins a game when it starts. If this stays after a restart, lsfg-vk does not work in this game. OpenGL games and Flatpak apps are not supported.";
@@ -416,14 +418,15 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
 
       <PanelSection title="lsfg-vk">
         {infoRow(installed ? `Version ${state.lsfg!.version || state.managed_version || "—"}` : "Not installed", installed
-          ? `${state.managed ? "" : "Installed by something else. "}${state.lsfg!.ok ? "Healthy." : state.lsfg!.text}`
+          ? `${state.managed ? "" : "Installed by something else. "}${state.layer_gone ? "Some of its files are missing." : state.lsfg!.ok ? "Healthy." : state.lsfg!.text}`
           : undefined)}
-        {outdated && (
+        {(outdated || (installed && state.layer_gone)) && (
           <PanelSectionRow>
             {/* a running game still has the old lsfg-vk, which refuses the new config file in the middle of a frame */}
             <ActionButton disabled={!!state.busy || !!state.game?.running} onClick={() => run(installLsfg)}
-              description={state.game?.running ? "Close the game first." : "Adds LSFG 4.0 and HDR. Your games keep their settings."}>
-              {state.busy || `Update lsfg-vk to ${state.pinned}`}
+              description={state.game?.running ? "Close the game first."
+                : outdated ? "Adds LSFG 4.0 and HDR. Your games keep their settings." : "Your games keep their settings."}>
+              {state.busy || (outdated ? `Update lsfg-vk to ${state.pinned}` : `Install lsfg-vk ${state.pinned} again`)}
             </ActionButton>
           </PanelSectionRow>
         )}

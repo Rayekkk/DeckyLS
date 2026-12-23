@@ -965,6 +965,22 @@ fn an_update_that_fails_at_any_step_leaves_a_file_every_layer_takes() {
     an_update_that_ends_at_any_step(|step| fault::fail_at_step(step, fault::ENOSPC));
 }
 
+/// Another program deletes the layer and leaves `lsfg-vk-cli`: the panel offers to install lsfg-vk again.
+#[test]
+fn a_layer_that_is_gone_is_told_until_it_is_installed_again() {
+    let (dir, lsfg, plugin) = installed("2.1.0", "version = 2\n");
+    let gone = || shown(&plugin)["layer_gone"].clone();
+    assert_eq!(gone(), false);
+    for layer in &PROGRAMS[1..] {
+        std::fs::remove_file(dir.join("home/.local").join(layer)).unwrap();
+        assert_eq!(gone(), true, "{layer}");
+        lsfg.place(&planned(&dir, "2.1.0")).unwrap();
+        assert_eq!(gone(), false);
+    }
+    assert_eq!(plugin.call("remove_lsfg", vec![]).unwrap()["ok"], true);
+    assert_eq!(gone(), false);
+}
+
 /// What is on disk under `home/.local`, as [`planned`] writes it.
 fn program_versions(dir: &TempDir) -> Vec<String> {
     let read = |name| std::fs::read_to_string(dir.join("home/.local").join(name)).unwrap();

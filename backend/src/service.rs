@@ -478,8 +478,8 @@ impl Lsfg {
 
     async fn state(&self, shown: &Shown) -> Result<Value, Error> {
         let health = self.healthcheck().await;
-        let (managed, managed_version) =
-            self.manifest(|m| (!m.files.is_empty(), m.version.clone()));
+        let (managed, managed_version, layer_gone) =
+            self.manifest(|m| (!m.files.is_empty(), m.version.clone(), m.layer_gone()));
         let home_ls = self.home.clone();
         let ls_status = dk::blocking(move || Ok(status::lossless_scaling(&home_ls))).await?;
         let config = self.load_config(&ls_status.dll);
@@ -490,6 +490,7 @@ impl Lsfg {
             "lsfg": health,
             "managed": managed,
             "managed_version": managed_version,
+            "layer_gone": layer_gone,
             "busy": *self.busy.borrow(),
             "error": *self.error.borrow(),
             "lossless_scaling": &ls_status,

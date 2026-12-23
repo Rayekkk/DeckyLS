@@ -294,6 +294,18 @@ pub struct Manifest {
 }
 
 impl Manifest {
+    /// Whether a file of the Vulkan layer DeckyLS installed was deleted: games get no frame generation then.
+    pub fn layer_gone(&self) -> bool {
+        let is_layer = |path: &Path| {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            name.starts_with("liblsfg-vk-layer") || name.starts_with("VkLayer_LSFGVK")
+        };
+        self.files
+            .iter()
+            .map(Path::new)
+            .any(|path| is_layer(path) && !path.exists())
+    }
+
     pub fn open(path: PathBuf) -> Self {
         let options = Json {
             validate: Some(&valid_manifest),
