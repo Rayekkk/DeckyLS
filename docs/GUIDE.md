@@ -125,11 +125,21 @@ the official store stay installed, but get no update offers while it is selected
 | "Close the game first." | A running game still has the old lsfg-vk loaded, which cannot read the new settings. Close every game, then install or update lsfg-vk |
 | The **lsfg-vk** section shows a health-check report instead of **Healthy** | Follow what it says; it comes from lsfg-vk's own `lsfg-vk-cli healthcheck` |
 | Ghosting or wobbly edges | Raise **Flow scale**, turn off **Performance mode**, or raise the base frame rate |
-| The game crashes or freezes with frame generation | Open **Compatibility options**, turn on **Keep the game's buffer count** and restart the game |
+| The game crashes or freezes with frame generation | Open **Compatibility options**, turn on **Keep the game's buffer count** and restart the game. If it crashes before you can, see [below](#a-game-that-crashes-at-the-start) |
 | The game stutters or misbehaves only with frame generation | Try **Compatibility options → Force V-Sync** off and restart the game; turn it back on if frame pacing gets uneven |
 | Download failed | Read the error and retry; nothing is installed from a failed or mismatched download |
 
-**Reporting a problem:** include the DeckyLS version, SteamOS version, the game, whether it runs on
+### A game that crashes at the start
+
+A game's options are in the panel only while it runs. When it crashes with frame generation before you can reach them:
+
+1. Under **Games**, turn the game **Off** and **On** again. This forgets its settings, and it starts without frame generation.
+2. Start the game, open DeckyLS and turn on **Compatibility options → Keep the game's buffer count**.
+3. Restart the game and choose **2×**.
+
+### Reporting a problem
+
+Include the DeckyLS version, SteamOS version, the game, whether it runs on
 Proton, and what the panel says. [CHANGELOG.md](../CHANGELOG.md) lists the changes in each version.
 
 ## Updates
