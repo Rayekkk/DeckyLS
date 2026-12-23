@@ -11,7 +11,8 @@ const { harness, all, find, findText, settle } = require('./frontend_harness.cjs
 function panel(runningApp, { keep = [], ui = {} } = {}) {
   const steam = [];  // what the panel asked Steam to open, in order
   // Steam app types: 1 game, 4 tool (Ubisoft Connect Services, Proton...); apps not listed have no overview.
-  const appTypes = { 1145360: 1, 1809540: 1, 4099820: 4, 1493710: 4 };
+  const appTypes = { 1145360: 1, 1809540: 1, 4099820: 4, 1493710: 4, 588650: 1 };
+  const names = { 588650: 'Dead Cells' };
   const h = harness({
     ui: {
       Router: { get MainRunningApp() { return runningApp; } },
@@ -19,7 +20,7 @@ function panel(runningApp, { keep = [], ui = {} } = {}) {
       ...ui,
     },
     globals: {
-      appStore: { GetAppOverviewByAppID: id => (id in appTypes ? { app_type: appTypes[id] } : null) },
+      appStore: { GetAppOverviewByAppID: id => (id in appTypes ? { app_type: appTypes[id], display_name: names[id] } : null) },
       SteamClient: { URL: { ExecuteSteamURL: url => steam.push(`url ${url}`) } },
     },
     keep: ['Note', 'Content', ...keep],  // Content: the element definePlugin hands Decky, with its props
@@ -655,4 +656,67 @@ test('frontend panel', async () => {
     assert.equal(h.toasts.length, 2, 'the same for the FP16 switch and the lsfg-vk buttons');
   }
 
+});
+
+const ON = { name: 'Nine Sols', ids: ['1809540'], multiplier: 2, flow_scale: 1, performance_mode: true, ...Q };
+async function open(s, options) {
+  const h = panel({ appid: 1809540, display_name: 'Nine Sols' }, options);
+  h.render(); await settle();
+  h.respond('get_state', s); await settle();
+  const press = label => { all(h.render()).find(n => n.type === 'ButtonItem' && [].concat(n.props.children).join('').startsWith(label)).props.onClick(); };
+  return { ...h, press };
+}
+
+test('a switch whose change was refused goes back to what is true', async () => {
+  const before = { ...game(ON), games: [{ appid: 1145360, name: 'Hades', ids: ['1145360'], settings: null }] };
+  for (const [label, call] of [['Performance mode', 'set_profile'], ['Force V-Sync', 'set_profile'],
+    ["Keep the game's buffer count", 'set_profile'], ['Hades', 'set_profile'], ['Half precision (FP16)', 'set_fp16']]) {
+    const h = await open(before);
+    h.press('Compatibility options'); h.press('Show games');
+    const shown = () => find(h.render(), 'ToggleField', label).props;
+    const was = shown().checked;
+    shown().onChange(!was); await settle();
+    assert.equal(shown().checked, !was, `${label}: moves at once`);
+    h.answer(call, { ok: false, error: 'No.', state: { ...before, error: 'No.' } }); await settle();
+    assert.equal(shown().checked, was, label);
+  }
+});
+
+test('a dropdown or a dialog, which unmount the panel, leave open what was open', async () => {
+  const modals = [];
+  const s = { ...game(ON), config_error: '', games: [{ appid: 1145360, name: 'Hades', ids: ['1145360'], settings: null }] };
+  const h = await open(s, { ui: { showModal: m => modals.push(m) } });
+  const reopen = async () => { h.unmount(); h.remount(); await settle(); h.respond('get_state', s); await settle(); return h.render(); };
+  h.press('Compatibility options'); h.press('Show games');
+  find(h.render(), 'DropdownItem', 'HDR').props.onMenuWillOpen(() => {});
+  h.render();
+  let tree = await reopen();
+  assert.ok(find(tree, 'DropdownItem', 'HDR'), 'the compatibility options');
+  assert.ok(find(tree, 'ToggleField', 'Hades'), 'the games');
+  h.press('Remove lsfg-vk');
+  tree = await reopen();
+  modals[0].props.onCancel();
+  assert.ok(find(tree, 'DropdownItem', 'HDR'));
+  tree = await reopen();
+  assert.equal(find(tree, 'DropdownItem', 'HDR'), undefined, 'the menu opened by the user starts anew');
+  const { props } = h.exports.default().content;  // with the updater, whose channel is a dropdown
+  h.render(props);
+  find(h.render(props), 'Field', 'About').props.onActivate();
+  find(h.render(props), 'DropdownItem', 'Update channel').props.onMenuWillOpen(() => {});
+  h.render(props);
+  h.remount(props); await settle(); h.respond('get_state', s); await settle();
+  assert.ok(find(h.render(props), 'DropdownItem', 'Update channel'), 'About');
+});
+
+test('a game named only by its number in its file has its name from Steam', async () => {
+  const s = { ...base, games: [
+    { appid: 588650, name: 'appid_588650', ids: ['588650'], settings: null },
+    { appid: 77, name: 'appid_77', ids: ['77'], settings: null }, { appid: 0, name: '', ids: ['x.exe'], settings: null },
+    { appid: 1145360, name: 'Hades', ids: ['1145360'], settings: null }] };
+  const h = await open(s);
+  h.press('Show games');
+  assert.deepEqual(all(h.render()).filter(n => n.type === 'ToggleField').map(n => n.props.label).slice(0, 4),
+    ['appid_77', 'Dead Cells', 'Hades', 'x.exe'], 'in the order of the names shown; one Steam does not know keeps its own');
+  find(h.render(), 'ToggleField', 'Dead Cells').props.onChange(true); await settle();
+  assert.deepEqual(h.calls.find(c => c.name === 'set_profile').args.slice(0, 2), [['588650'], 'Dead Cells']);
 });

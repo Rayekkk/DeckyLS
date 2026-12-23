@@ -7,15 +7,15 @@
 
 import { callable, definePlugin, useQuickAccessVisible } from "@decky/api";
 import {
-  DropdownItem, Field, Navigation, PanelSection, PanelSectionRow, SliderField, staticClasses,
-  ToggleField,
+  Field, Navigation, PanelSection, PanelSectionRow, SliderField, staticClasses,
 } from "@decky/ui";
 import { FC, ReactNode, useCallback, useEffect, useState } from "react";
 import { AboutPage, UpdateChannel, UpdateCheck, UpdateController, UpdateDownload, UpdateSection, UpdateBanner } from "@rayek/deckykit/frontend/about";
 import { Result } from "@rayek/deckykit/frontend/result";
 import { runningApp } from "@rayek/deckykit/frontend/steamInternals";
 import {
-  ActionButton, colors, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, staleNote, statusPlaceholder,
+  ActionButton, colors, confirmAction, infoRow, notify, PageHeader, PageShell, SectionLink, Select, staleNote, statusPlaceholder,
+  Switch, useKeptState,
 } from "@rayek/deckykit/frontend/ui";
 import { createWriteQueue } from "@rayek/deckykit/frontend/writeQueue";
 
@@ -102,6 +102,16 @@ const isListed = (appid: number) => {
   }
 };
 
+// Some games are named only "appid_588650" in their file (Dead Cells): Steam's library knows them.
+const gameName = ({ appid, name, ids }: Entry) => {
+  if (!/^appid_\d+$/.test(name)) return name || ids[0];
+  try {
+    return appStore?.GetAppOverviewByAppID(appid)?.display_name || name;
+  } catch {
+    return name;
+  }
+};
+
 const openInSteam = (open: () => void) => {
   Navigation.CloseSideMenus();
   open();
@@ -157,9 +167,9 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
   const [opened, setOpened] = useState<"" | "failed" | "read">("");
   // Unsaved changes per game (ids joined), shown at once; null = the game's switch was turned off.
   const [draft, setDraft] = useState<Record<string, Settings | null>>({});
-  const [showGames, setShowGames] = useState(false);
-  const [showCompat, setShowCompat] = useState(false);
-  const [page, setPage] = useState<"about" | null>(null);
+  const [showGames, setShowGames] = useKeptState("games", false);
+  const [showCompat, setShowCompat] = useKeptState("compat", false);
+  const [page, setPage] = useKeptState<"about" | null>("page", null);
   const [left, setLeft] = useState(false);  // About was just closed: its row takes the D-pad back
   const visible = useQuickAccessVisible();
 
@@ -187,7 +197,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
   const save = useCallback((profile: { name: string; ids: string[] }, next: Settings | null, delay = 0) => {
     const key = profile.ids.join("\n");
     setDraft(d => ({ ...d, [key]: next }));
-    void queue.write(key, () => next ? setProfile(profile.ids, profile.name, pick(next), ...runningGame())
+    return queue.write(key, () => next ? setProfile(profile.ids, profile.name, pick(next), ...runningGame())
       : removeProfile(profile.ids, ...runningGame()), { delayMs: delay }).then(r => {
       if (!r.state) void refresh();
       setDraft(d => {  // a failed save shows the real state again, not the unsaved value
@@ -200,7 +210,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
 
   // done: the toast of a change that worked.
   const run = useCallback((action: (...a: GameArgs) => Promise<Result<State>>, done?: string, key?: string) => {
-    void queue.write(key, () => action(...runningGame()), { patch: { busy: "Working…" } }).then(r => {
+    return queue.write(key, () => action(...runningGame()), { patch: { busy: "Working…" } }).then(r => {
       if (r.ok && done) notify("DeckyLS", done);
       if (!r.state) void refresh();
     });
@@ -241,7 +251,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
     .map(v => v.localeCompare(state.pinned, undefined, { numeric: true }));
   const outdated = state.managed && Math.min(...ages) < 0 && Math.max(...ages) <= 0;
   const others = state.games.filter(e => isListed(e.appid) && (!game || !e.ids.some(i => game.ids.includes(i))))
-    .sort((a, b) => byName.compare(a.name, b.name));
+    .map(e => ({ ...e, name: gameName(e) })).sort((a, b) => byName.compare(a.name, b.name));
 
   return (
     <>
@@ -314,7 +324,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
           return (
             <>
               <PanelSectionRow>
-                <DropdownItem label="Frame generation" disabled={disabled} rgOptions={MULTIPLIERS}
+                <Select label="Frame generation" disabled={disabled} rgOptions={MULTIPLIERS}
                   selectedOption={on ? s.multiplier : 1}
                   description="Multiplies the game's frame rate: 40 fps at 2× shows 80. Best when the result matches your screen's refresh rate."
                   onChange={o => save(profile, { ...s, multiplier: o.data })} />
@@ -329,13 +339,13 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                   </PanelSectionRow>
                   {state.new_keys && (
                     <PanelSectionRow>
-                      <DropdownItem label="Model" disabled={disabled || (!state.lsfg4 && s.model === "lsfg-3.1")}
+                      <Select label="Model" disabled={disabled || (!state.lsfg4 && s.model === "lsfg-3.1")}
                         rgOptions={MODELS} selectedOption={s.model} description={modelHelp(s, state.lsfg4)}
                         onChange={o => save(profile, { ...s, model: o.data })} />
                     </PanelSectionRow>
                   )}
                   <PanelSectionRow>
-                    <ToggleField label="Performance mode" disabled={disabled || lsfg4} checked={s.performance_mode}
+                    <Switch label="Performance mode" disabled={disabled || lsfg4} checked={s.performance_mode}
                       description={lsfg4 ? "LSFG 4.0 has no performance mode; your choice is kept for LSFG 3.1."
                         : "A lighter model; recommended on handhelds."}
                       onChange={v => save(profile, { ...s, performance_mode: v })} />
@@ -356,12 +366,12 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
               {saved && showCompat && (
                 <>
                   <PanelSectionRow>
-                    <ToggleField label="Force V-Sync" disabled={disabled} checked={s.override_present_mode}
+                    <Switch label="Force V-Sync" disabled={disabled} checked={s.override_present_mode}
                       description="On by default: frame generation needs it to space frames evenly. Turn off only if the game misbehaves with it."
                       onChange={v => save(profile, { ...s, override_present_mode: v })} />
                   </PanelSectionRow>
                   <PanelSectionRow>
-                    <ToggleField label="Keep the game's buffer count" disabled={disabled}
+                    <Switch label="Keep the game's buffer count" disabled={disabled}
                       checked={s.preserve_swapchain_image_count}
                       description="Try this if the game crashes with frame generation. Can cause stutter in other games."
                       onChange={v => save(profile, { ...s, preserve_swapchain_image_count: v })} />
@@ -373,7 +383,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
                   </PanelSectionRow>
                   {state.new_keys && (
                     <PanelSectionRow>
-                      <DropdownItem label="HDR" disabled={disabled} selectedOption={s.hdr}
+                      <Select label="HDR" disabled={disabled} selectedOption={s.hdr}
                         rgOptions={s.hdr === "custom" ? [...HDR, { data: "custom", label: "Custom" }] : HDR}
                         description="Use only if an HDR game has problems with frame generation: choose the format the game uses, or try both. Most games look the same with every choice."
                         onChange={o => save(profile, { ...s, hdr: o.data })} />
@@ -400,9 +410,9 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
             const s = key in draft ? draft[key] : e.settings;
             return (
               <PanelSectionRow key={key}>
-                <ToggleField label={e.name || e.ids[0]} disabled={!installed || !!state.config_error} checked={!!s}
+                <Switch label={e.name} disabled={!installed || !!state.config_error} checked={!!s}
                   description={s && s.multiplier > 1 ? `${s.multiplier}× frame generation` : s ? "Ready. Choose 2× or more in this menu while the game runs." : undefined}
-                  onChange={on => save({ name: e.name || e.ids[0], ids: e.ids }, on ? DEFAULTS : null)} />
+                  onChange={on => save({ name: e.name, ids: e.ids }, on ? DEFAULTS : null)} />
               </PanelSectionRow>
             );
           })}
@@ -411,7 +421,7 @@ const Content: FC<{ updates?: UpdateController }> = ({ updates }) => {
 
       <PanelSection title="All games">
         <PanelSectionRow>
-          <ToggleField label="Half precision (FP16)" disabled={!installed || !!state.config_error}
+          <Switch label="Half precision (FP16)" disabled={!installed || !!state.config_error}
             checked={state.allow_fp16}
             description="Faster on AMD graphics, such as the Steam Deck, Legion Go and ROG Ally, with the same image. Turn off only on an old NVIDIA GTX 10 card. Applies the next time a game starts."
             onChange={v => run((...g) => setFp16(v, ...g), undefined, "fp16")} />

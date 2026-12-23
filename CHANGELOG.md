@@ -52,6 +52,9 @@ All notable changes to DeckyLS, newest first.
 - A running Steam game whose lsfg-vk profile names its executable shows that profile instead of Off.
 - Changing a game set above 8× in another tool says to choose 2× to 8× first, instead of only that it was rejected.
 - A change that could not be saved says so even when another change succeeds at the same moment.
+- **Half precision (FP16)** goes back to where it was when its change failed; it used to stay where it was pressed until
+  the panel was opened again.
+- A choice from a list or an answer to a question no longer closes **Compatibility options** and the games list.
 
 **Games**
 
@@ -64,6 +67,7 @@ All notable changes to DeckyLS, newest first.
 - Two games with the same title, or non-Steam games with executables of the same name, no longer get each other's
   settings. Where games with one title already do, change any setting of each while it runs, then restart it. Where games
   with one executable name do, turn both off and on again in the games list; this forgets their settings.
+- A game that its files name only by number, such as Dead Cells (`appid_588650`), has its name from Steam in the list.
 
 **Plugin**
 
