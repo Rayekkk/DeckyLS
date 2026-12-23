@@ -63,8 +63,10 @@ pub fn lossless_scaling(home: &Path) -> LosslessScaling {
 pub struct Running {
     /// The file name of what it launched.
     pub exe: String,
-    /// Its start, in seconds since the epoch.
+    /// Its start, in seconds since the epoch; it moves when the clock is set.
     pub started: f64,
+    /// Its start in ticks since the boot, which never moves; 0 when unknown.
+    pub ticks: i64,
 }
 
 /// The processes, by their folders, oldest number first.
@@ -103,6 +105,7 @@ pub fn find_game(key: &str, proc: &Path) -> Option<Running> {
         return Some(Running {
             exe: launched_exe(&argv),
             started: started(&pid, proc),
+            ticks: ticks(&pid).unwrap_or(0),
         });
     }
     None
@@ -190,9 +193,13 @@ fn stat_field(pid: &Path, n: usize) -> Option<String> {
     Some(std::str::from_utf8(field).ok()?.to_owned())
 }
 
+/// Process start time in ticks since the boot.
+fn ticks(pid: &Path) -> Option<i64> {
+    stat_field(pid, 19)?.parse().ok()
+}
+
 /// Process start time in epoch seconds (from `/proc/<pid>/stat` and the boot time), 0 when unknown.
 fn started(pid: &Path, proc: &Path) -> f64 {
-    let ticks = stat_field(pid, 19).and_then(|field| field.parse::<i64>().ok());
     let boot = std::fs::read(proc.join("stat")).ok().and_then(|stat| {
         let line = stat
             .split(|b| *b == b'\n')
@@ -200,7 +207,7 @@ fn started(pid: &Path, proc: &Path) -> f64 {
         let field = line.split(|b| b.is_ascii_whitespace()).nth(1)?;
         std::str::from_utf8(field).ok()?.parse::<i64>().ok()
     });
-    match (ticks, boot) {
+    match (ticks(pid), boot) {
         (Some(ticks), Some(boot)) => boot as f64 + ticks as f64 / CLK_TCK,
         _ => 0.0,
     }
@@ -394,7 +401,8 @@ mod tests {
             find_game("10", &proc.0),
             Some(Running {
                 exe: "Game.EXE".into(),
-                started: 1005.0
+                started: 1005.0,
+                ticks: 500
             })
         );
         assert_eq!(find_game("20", &proc.0).unwrap().exe, "native");
@@ -573,7 +581,7 @@ mod tests {
             let stat = stat_of(&comm, ticks);
             add_process(&proc.0, "10", Some((cmdline.to_vec(), stat.clone())));
             let started = f64::from(boot) + ticks as f64 / 100.0;
-            prop_assert_eq!(find_game("10", &proc.0), Some(Running { exe: "native".into(), started }));
+            prop_assert_eq!(find_game("10", &proc.0), Some(Running { exe: "native".into(), started, ticks: ticks as i64 }));
             // a stat cut short costs at most the start time
             std::fs::write(proc.join("10/stat"), &stat[..cut.index(stat.len())]).unwrap();
             prop_assert_eq!(find_game("10", &proc.0).unwrap().exe, "native");

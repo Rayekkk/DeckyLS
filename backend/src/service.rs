@@ -142,10 +142,15 @@ fn now() -> f64 {
         .map_or(0.0, |d| d.as_secs_f64())
 }
 
-/// The joined profile of one game session, and when it was last looked for.
+/// What Steam's log says of one game session, and when it was last read.
+#[derive(Clone)]
 struct Joined {
-    key: (String, u64),
-    attached: Option<status::Attached>,
+    /// The App ID and [`status::Running::ticks`].
+    key: (String, i64),
+    /// The game's start by the clock as it was then: the log's older lines keep that time when the clock is corrected.
+    started: f64,
+    /// The joined profile; `None` when the log could not be read.
+    log: Option<Option<status::Attached>>,
     checked: Instant,
     /// The journal was read up to here (seconds since the epoch), if it could be read at all.
     until: Option<f64>,
@@ -324,32 +329,34 @@ impl Lsfg {
     }
 
     /// The profile lsfg-vk joined the game with: read from the journal until it has joined (at most every
-    /// 10 s, each time only its new lines), then remembered for that game session.
-    async fn attached(&self, appid: &str, started: f64) -> Option<status::Attached> {
-        let key = (appid.to_owned(), started.to_bits());
-        let known = self
-            .joined
-            .borrow()
-            .as_ref()
-            .filter(|j| j.key == key)
-            .map(|j| (j.attached.clone(), j.checked, j.until));
-        let until = known.as_ref().and_then(|(_, _, until)| *until);
-        if let Some((attached, checked, _)) = known
-            && (attached.is_some() || checked.elapsed().as_secs_f64() < 10.0)
-        {
-            return attached;
+    /// 10 s, each time only its new lines), then remembered for that game session. `None` when it cannot be read.
+    async fn attached(
+        &self,
+        appid: &str,
+        game: &status::Running,
+    ) -> Option<Option<status::Attached>> {
+        let key = (appid.to_owned(), game.ticks);
+        let known = self.joined.borrow().clone().filter(|j| j.key == key);
+        let (mut started, mut until) = (game.started, None);
+        if let Some(known) = known {
+            if matches!(known.log, Some(Some(_))) || known.checked.elapsed().as_secs_f64() < 10.0 {
+                return known.log;
+            }
+            started = started.min(known.started);
+            until = known.until;
         }
         let now = now();
         let lines = status::journal_since(status::read_from(started, until, now)).await;
         let until = if lines.is_some() { Some(now) } else { until };
-        let attached = status::attached_profile(&lines.unwrap_or_default());
+        let log = lines.map(|lines| status::attached_profile(&lines));
         *self.joined.borrow_mut() = Some(Joined {
             key,
-            attached: attached.clone(),
+            started,
+            log: log.clone(),
             checked: Instant::now(),
             until,
         });
-        attached
+        log
     }
 
     /// Which versions of lsfg-vk have to take conf.toml now; `None` when none is installed that says its version. While
@@ -535,15 +542,16 @@ impl Lsfg {
                 .and_then(|d| config::find(d, &ids).map(|i| config::profile(d, i)));
             // Only a game set to 2x or more needs to know whether lsfg-vk joined it; the others show "Off".
             let on = profile.is_some_and(|p| Settings::of(p).multiplier > 1);
-            let started = running.as_ref().map_or(0.0, |r| r.started);
-            let wanted = on && started != 0.0;
-            let attached = match wanted {
-                true => self.attached(&key, started).await,
-                false => None,
+            let wanted = running.as_ref().filter(|r| on && r.started != 0.0);
+            let log = match wanted {
+                Some(game) => self.attached(&key, game).await,
+                None => Some(None),
             };
+            let log_unread = log.is_none();
+            let attached = log.flatten();
             // Proton and the game's launcher run before the game uses Vulkan, which is when lsfg-vk joins
-            let starting =
-                wanted && attached.is_none() && (0.0..JOIN_TIME).contains(&(now() - started));
+            let starting = attached.is_none()
+                && wanted.is_some_and(|r| (0.0..JOIN_TIME).contains(&(now() - r.started)));
             state["game"] = json!({
                 "appid": appid,
                 "name": name.chars().take(128).collect::<String>(),
@@ -554,6 +562,9 @@ impl Lsfg {
             });
             if starting {
                 state["game"]["starting"] = json!(true);
+            }
+            if log_unread {
+                state["game"]["log_unread"] = json!(true);
             }
         }
         Ok(state)

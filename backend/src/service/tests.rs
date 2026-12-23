@@ -590,6 +590,10 @@ fn a_game_that_just_started_is_not_yet_one_lsfg_vk_missed() {
     assert!(!starting(5.0), "start time unknown");
 }
 
+fn looked_at(lsfg: &Lsfg, checked: Instant) -> bool {
+    lsfg.joined.borrow().as_ref().unwrap().checked != checked
+}
+
 /// The journal is not asked again for a game lsfg-vk joined, nor within 10 s of the last look.
 #[test]
 fn what_the_journal_said_is_kept_for_that_game_session() {
@@ -611,26 +615,43 @@ fn what_the_journal_said_is_kept_for_that_game_session() {
         via: "Steam App ID".to_owned(),
     });
     // what a state shows as joined, and whether it looked in the journal, for what was remembered before
-    let state = |appid: &str, attached: &Option<status::Attached>, ago: u64| {
+    let not_yet = Some(None);
+    let joined = Some(joined);
+    let state = |appid: &str, log: &Option<Option<status::Attached>>, ago: u64| {
         let checked = Instant::now()
             .checked_sub(Duration::from_secs(ago))
             .unwrap();
         *lsfg.joined.borrow_mut() = Some(Joined {
-            key: (appid.to_owned(), boot.to_bits()),
-            attached: attached.clone(),
+            key: (appid.to_owned(), 0),
+            started: boot,
+            log: log.clone(),
             checked,
             until: None,
         });
         let state = plugin.call("get_state", vec![json!(620), json!("G")]);
-        let shown = state.unwrap()["state"]["game"]["attached"].clone();
-        let looked = lsfg.joined.borrow().as_ref().unwrap().checked != checked;
-        (shown, looked)
+        let game = state.unwrap()["state"]["game"].clone();
+        let shown = game["attached"].clone();
+        if !looked_at(&lsfg, checked) {
+            assert_eq!(game["log_unread"] == true, log.is_none());
+        }
+        (shown, looked_at(&lsfg, checked))
     };
     let shown = json!({"profile": "G", "via": "Steam App ID"});
-    assert_eq!(state("620", &joined, 60), (shown, false));
+    assert_eq!(state("620", &joined, 60), (shown.clone(), false));
+    assert_eq!(state("620", &not_yet, 2), (Value::Null, false));
     assert_eq!(state("620", &None, 2), (Value::Null, false));
-    assert_eq!(state("620", &None, 60), (Value::Null, true));
+    assert_eq!(state("620", &not_yet, 60), (Value::Null, true));
     assert_eq!(state("10", &joined, 2), (Value::Null, true), "another game");
+    // the clock was set right, which moves the boot time: it is the same game
+    let moved = format!("btime {}\n", boot + 60.0);
+    std::fs::write(dir.join("proc/stat"), moved).unwrap();
+    assert_eq!(state("620", &joined, 60), (shown, false));
+    // and what it logs from before that is still looked for
+    state("620", &not_yet, 60);
+    assert_eq!(lsfg.joined.borrow().as_ref().unwrap().started, boot);
+    // no journalctl here
+    #[cfg(windows)]
+    assert_eq!(lsfg.joined.borrow().as_ref().unwrap().log, None);
 }
 
 /// A build from a package manager or another plugin is used as it is, never replaced.

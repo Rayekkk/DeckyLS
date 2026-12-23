@@ -552,6 +552,12 @@ test('frontend panel', async () => {
       ({ tree } = await shown({ ...running, ...missing, game: { ...running.game, starting } }));
       assert.match(find(tree, 'Field', 'Status').props.description, says);
     }
+    // Steam's log could not be read: nothing is known, so no restart is asked for
+    for (const [starting, says] of [[false, /^Steam's log cannot be read, so DeckyLS cannot tell/], [true, /^Waiting /]]) {
+      const running = game(on);
+      ({ tree } = await shown({ ...running, game: { ...running.game, starting, log_unread: true } }));
+      assert.match(find(tree, 'Field', 'Status').props.description, says);
+    }
     ({ tree } = await shown({ ...game({ ...on, multiplier: 1 }), ...no }));
     assert.equal(find(tree, 'Field', 'Status').props.description, 'Off.');
 

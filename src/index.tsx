@@ -50,6 +50,7 @@ interface State {
   games: Entry[];
   game: {
     appid: number; name: string; ids: string[]; running: boolean; starting?: boolean;  // lsfg-vk may still join
+    log_unread?: boolean;  // Steam's log, which says whether lsfg-vk joined, could not be read
     settings: Profile | null;
     attached: { profile: string; via: string } | null;
   } | null;
@@ -131,6 +132,7 @@ function status(state: State, game: NonNullable<State["game"]>): string {
   if (state.layer_gone) return "Some of lsfg-vk's files are missing. Close the game, install lsfg-vk again below, then start the game.";
   if (!state.lossless_scaling.dll && !state.own_dll) return "Lossless Scaling's files for lsfg-vk are missing. Follow Setup above, then restart the game.";
   if (game.starting) return "Waiting for lsfg-vk to join the game. This can take a minute after the game starts.";
+  if (game.log_unread) return "Steam's log cannot be read, so DeckyLS cannot tell whether frame generation runs. It tries again while this menu is open.";
   return "Restart the game to start frame generation: lsfg-vk joins a game when it starts. If this stays after a restart, lsfg-vk does not work in this game. OpenGL games and Flatpak apps are not supported.";
 }
 
