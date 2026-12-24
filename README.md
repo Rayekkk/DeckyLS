@@ -6,7 +6,7 @@
 [![Downloads](https://img.shields.io/github/downloads/Rayekkk/DeckyLS/total?label=downloads&style=flat-square&logoColor=white&color=15803D&logo=data%3Aimage%2Fsvg%2Bxml%3Bbase64%2CPHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAyNCAyNCIgZmlsbD0iI2ZmZiI%2BPHBhdGggZD0iTTkgMmg2djhoNWwtOCA4LTgtOGg1ek0zIDIwaDE4djJIM3oiLz48L3N2Zz4%3D)](https://github.com/Rayekkk/DeckyLS/releases)
 [![Last commit](https://img.shields.io/github/last-commit/Rayekkk/DeckyLS?label=last%20commit&style=flat-square&logoColor=white&logo=git&color=0969DA)](https://github.com/Rayekkk/DeckyLS/commits/main)
 [![License](https://img.shields.io/github/license/Rayekkk/DeckyLS?label=license&style=flat-square&logoColor=white&logo=opensourceinitiative&color=9A6700)](LICENSE)<br>
-[![Tested on](https://img.shields.io/badge/tested_on-Legion_Go_2-6E40C9?style=flat-square&logoColor=white)](#requirements)
+[![Tested on](https://img.shields.io/badge/tested_on-Legion_Go_2-6E40C9?style=flat-square&logoColor=white&logo=lenovo)](#requirements)
 [![SteamOS 3.9.5 or newer](https://img.shields.io/badge/SteamOS-3.9.5%2B-0E7490?style=flat-square&logoColor=white&logo=steam)](#requirements)
 
 **Lossless Scaling frame generation on SteamOS, for the game you are playing.** Open the Quick Access Menu, pick 2× and play. DeckyLS installs the official, unmodified lsfg-vk 2.1 and leaves your games' launch options alone.
