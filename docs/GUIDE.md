@@ -30,7 +30,7 @@ for the running game and tells you whether frame generation really runs.
 
 | Requirement | Details |
 |---|---|
-| System | SteamOS in Gaming Mode (or another x86_64 Linux) with [Decky Loader](https://decky.xyz) |
+| System | SteamOS in Gaming Mode (or another x86_64 Linux, not tested yet) with the newest stable [Decky Loader](https://decky.xyz) |
 | Lossless Scaling | Bought and installed from [Steam](https://store.steampowered.com/app/993090/Lossless_Scaling/), switched to the **lsfg-vk** branch: **Lossless Scaling → Properties → Betas → lsfg-vk** |
 | Games | Games that render through Vulkan, which includes Proton games (DirectX through DXVK or VKD3D-Proton). OpenGL games are not supported by lsfg-vk |
 | Network | Once, to download lsfg-vk from `builds.lsfg-vk.dev`; GitHub for plugin updates (when Decky starts, then once a day) |
@@ -293,6 +293,10 @@ npm run build          # compile the frontend and the backend (bin/backend-x86_6
 npm run package        # create artifacts/DeckyLS-<version>.zip and its .sha256
 npm run check          # all of the above
 ```
+
+The code shared with my other Decky plugins comes from [DeckyKit-RS](https://github.com/Rayekkk/DeckyKit-RS) at one
+tag, named in `package.json`, `backend/Cargo.toml` and `.github/workflows/`. `main.py`, `rollup.config.js` and a few
+files in `backend/` and `tests/` are its copies.
 
 Install the result through Decky's **Install Plugin from ZIP**. GitHub Actions runs the backend
 tests on Linux and checks the frontend and the built ZIP. Steam, Decky and the download
